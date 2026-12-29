@@ -27,17 +27,21 @@ Add `?q=high` or `?q=low` to any URL to force the rendering quality. Without it 
 
 To inspect the aircraft model from any angle, add `?cam=x,y,z,tx,ty,tz` to the home or flights URL: camera position and look-at point in metres, in the aircraft's own frame (nose toward -z). For example `/flights?cam=17,3.5,-52,0,0.5,-30` is a close view of the nose.
 
+The cabin has the same thing: add `?icam=x,y,z,tx,ty,tz` to a booking URL (`/book/...`). Positions are in metres in the cabin's frame: x across, y up from the floor, z from the nose wall (0) to the tail (50). It skips the boarding fly-through and pins the camera there.
+
 ## Where things live
 
 | Path | What it is |
 | --- | --- |
 | `src/components/three/World.tsx` | The persistent canvas: camera director (all camera moves and the boarding fly-through), sun and shadows, post-processing, quality switch |
 | `src/components/three/Aircraft.tsx` | Exterior, lofted from measured sections: nose, tail cone and wing proportions follow the supplied reference model; flight-deck glazing, aerofoil wings with winglets, engines with fan blades, livery, lights |
-| `src/components/three/Cabin.tsx` | Interior: shell, windows, bins, seats, passengers, screens, lighting |
-| `src/components/three/cabinGeometry.ts` | Seat and suite models, fuselage lining, window cut-outs, bins |
+| `src/components/three/Cabin.tsx` | Interior assembly: side walls and window reveals, vaulted ceiling with cove lighting, bins, service units, seats, passengers, screens, cabin lighting and reflections |
+| `src/components/three/cabinGeometry.ts` | Cabin shell models: fuselage lining, window reveals, bin doors and latches, ceiling bays, service units, curtains |
+| `src/components/three/seatGeometry.ts` | Seat models: Economy and Premium Economy row seats, Business Studio pod, First Suite |
+| `src/components/three/geoKit.ts` | Modelling helpers shared by the two files above, including the upholstered-pad generator used for every cushion |
 | `src/components/three/Meals.tsx` | The six dishes and the tray table |
 | `src/components/three/Sky.tsx` | Sky, sun, stars and cloud deck for the four times of day |
-| `src/components/three/textures.ts` | Generated materials: weave, leather, carpet, walnut, signage, screens |
+| `src/components/three/textures.ts` | Generated materials: weave, quilted leather, carpet, walnut, signage, screens, light ramps, the cabin reflection map |
 | `src/components/FlightCarousel.tsx` | Flight selection |
 | `src/components/booking/Journey.tsx` | Cabin UI: seats, meals, details |
 | `src/components/booking/SeatMap.tsx` | Top seat map (also the keyboard and screen-reader route to every seat) |

@@ -206,3 +206,123 @@ export function screenTexture(from: string, to: string): THREE.CanvasTexture {
   whenBrandFontReady(draw, t);
   return t;
 }
+
+/** Brightness ramp for light spilling from a hidden strip: 'cove' is bright at both edges, 'wash' at the top. */
+export function glowRamp(kind: 'cove' | 'wash'): THREE.CanvasTexture {
+  const [c, ctx] = kind === 'cove' ? canvas(256, 4) : canvas(4, 128);
+  const n = kind === 'cove' ? 256 : 128;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    let v: number;
+    if (kind === 'cove') {
+      const d = Math.min(t, 1 - t) * 2;
+      v = 0.05 + 0.95 * Math.exp(-((d / 0.2) ** 1.25));
+    } else {
+      v = (1 - t) ** 2.4; // canvas row 0 is the top of the wall
+    }
+    const g = Math.round(255 * Math.min(1, v));
+    ctx.fillStyle = `rgb(${g},${g},${g})`;
+    if (kind === 'cove') ctx.fillRect(i, 0, 1, 4);
+    else ctx.fillRect(0, i, 4, 1);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  if (kind === 'cove') tex.wrapT = THREE.RepeatWrapping;
+  else tex.wrapS = THREE.RepeatWrapping;
+  return tex;
+}
+
+/** Slats of the return-air grille at the foot of the side wall. */
+export function slatMap(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(8, 32);
+  ctx.fillStyle = '#b7b3ac';
+  ctx.fillRect(0, 0, 8, 32);
+  ctx.fillStyle = '#3d3c3a';
+  ctx.fillRect(0, 0, 8, 7);
+  ctx.fillRect(0, 16, 8, 7);
+  return finish(c, [1, 26], true);
+}
+
+/** Diamond quilting for the leather seats: a colour map with stitch lines and a matching height map. */
+export function quiltMaps(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const S = 256;
+  const [c, ctx] = canvas(S);
+  const [b, bctx] = canvas(S);
+  const img = ctx.createImageData(S, S);
+  const himg = bctx.createImageData(S, S);
+  const r = rng(31);
+  const wrap = (v: number) => {
+    const m = (((v - 64) % 128) + 128) % 128;
+    return Math.min(m, 128 - m); // distance to the nearest stitch line, which sit at 64 mod 128
+  };
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const d = Math.min(wrap(x + y), wrap(x - y)) / Math.SQRT2;
+      const puff = 1 - Math.exp(-d / 9);
+      const stitch = d < 1.6 ? 0.72 : 0.86 + 0.14 * Math.min(1, d / 14);
+      const grain = (r() - 0.5) * 10;
+      const i = (y * S + x) * 4;
+      const col = Math.round(255 * stitch + grain * 0.4);
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.max(0, Math.min(255, col));
+      img.data[i + 3] = 255;
+      const h = Math.round(40 + 190 * puff + grain);
+      himg.data[i] = himg.data[i + 1] = himg.data[i + 2] = Math.max(0, Math.min(255, h));
+      himg.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  bctx.putImageData(himg, 0, 0);
+  // texture coordinates on the seats are in metres: one tile is 15 cm, so each diamond is 7.5 cm across
+  const rep: [number, number] = [1 / 0.15, 1 / 0.15];
+  return { map: finish(c, rep, true), bump: finish(b, rep, false) };
+}
+
+/** Heathered yarn for the fabric seats, multiplied over the seat colour. */
+export function fabricMap(): THREE.CanvasTexture {
+  const S = 128;
+  const [c, ctx] = canvas(S);
+  const img = ctx.createImageData(S, S);
+  const r = rng(17);
+  for (let i = 0; i < S * S; i++) {
+    const row = Math.floor(i / S);
+    const v = 222 + (r() - 0.5) * 46 + ((row % 4) < 2 ? 6 : -6);
+    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = Math.max(0, Math.min(255, v));
+    img.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return finish(c, [16, 16], true);
+}
+
+/**
+ * A simple picture of the cabin as seen from a seat: glowing ceiling, pale walls with bright windows, dark floor.
+ * Used as the reflection environment indoors, so glossy surfaces mirror the cabin and not the sky outside.
+ */
+export function cabinPanorama(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(512, 256);
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#fff6e8');
+  g.addColorStop(0.2, '#f1e9dc');
+  g.addColorStop(0.34, '#a7a199');
+  g.addColorStop(0.5, '#8f8a83');
+  g.addColorStop(0.62, '#4c4945');
+  g.addColorStop(1, '#1d1c1b');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 256);
+  // cove lights and the two rows of windows
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 44, 512, 5);
+  for (const cx of [128, 384]) {
+    for (let k = -4; k <= 4; k++) {
+      const w = 18 - Math.abs(k) * 2.5;
+      ctx.fillStyle = 'rgba(235,244,255,0.95)';
+      ctx.beginPath();
+      ctx.ellipse(cx + k * 26, 126, w / 2, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  return t;
+}

@@ -76,7 +76,7 @@ function AircraftRig() {
 /* ------------------------------------------------------------------ camera */
 
 function Director() {
-  const { camera, gl, size } = useThree();
+  const { camera, gl, size, scene } = useThree();
   const st = useRef({
     yaw: Math.PI,
     pitch: -0.08,
@@ -91,6 +91,7 @@ function Director() {
     py: 0,
     board: null as null | { curve: THREE.CatmullRomCurve3; t: number; dur: number; z: number },
     inspect: null as null | number[],
+    inspectIn: null as null | number[],
   });
 
   useEffect(() => {
@@ -101,6 +102,30 @@ function Director() {
     if (cam) {
       const v = cam.split(',').map(Number);
       if (v.length >= 6 && v.every((n) => Number.isFinite(n))) s.inspect = v;
+    }
+    const icam = new URLSearchParams(window.location.search).get('icam');
+    if (icam) {
+      // ?icam=x,y,z,tx,ty,tz[,fov] (cabin frame) pins the interior camera, for checking the model
+      const v = icam.split(',').map(Number);
+      if (v.length >= 6 && v.every((n) => Number.isFinite(n))) s.inspectIn = v;
+      const dbg = window as unknown as { __icam?: (v: number[]) => void; __stats?: () => { triangles: number; calls: number } };
+      dbg.__icam = (v) => {
+        s.inspectIn = v;
+      };
+      dbg.__stats = () => {
+        // triangles and draw calls of everything currently visible
+        let triangles = 0;
+        let calls = 0;
+        scene.traverseVisible((o) => {
+          const m = o as THREE.Mesh & { count?: number };
+          if (!m.isMesh || !m.geometry) return;
+          const g = m.geometry;
+          const n = (g.index ? g.index.count : g.attributes.position.count) / 3;
+          triangles += n * (m.count ?? 1);
+          calls++;
+        });
+        return { triangles: Math.round(triangles), calls };
+      };
     }
     const unitsPerPx = () => (2 * s.dist * Math.tan((38 * Math.PI) / 360)) / el.clientHeight;
     const active = () => {
@@ -220,7 +245,11 @@ function Director() {
 
     // entering the cabin from outside starts the boarding fly-through
     if (view.stage !== s.lastStage) {
-      if (view.stage === 'cabin' && !s.first) {
+      if (view.stage === 'cabin' && s.inspectIn) {
+        s.board = null;
+        if (view.boarding) view.setBoarding(false);
+        snap = true;
+      } else if (view.stage === 'cabin' && !s.first) {
         const tz = view.focusZ;
         const pts = [cam.position.clone(), new THREE.Vector3(12, 2.4, 1.75), new THREE.Vector3(3.7, 1.66, 1.75), new THREE.Vector3(1.5, 1.6, 2.5)];
         for (let z = 6; z < tz - 1; z += 5) pts.push(new THREE.Vector3(aisleXAt(z), 1.6, z));
@@ -349,6 +378,15 @@ function Director() {
       }
     }
 
+    if (view.stage === 'cabin' && s.inspectIn) {
+      const v = s.inspectIn;
+      tmp.pos.set(v[0], v[1], v[2]);
+      tmp.focus.set(v[3], v[4], v[5]);
+      tmp.m.lookAt(tmp.pos, tmp.focus, tmp.up);
+      tmp.q.setFromRotationMatrix(tmp.m);
+      fov = v[6] ?? 62;
+      snap = true;
+    }
     const k = snap ? 1 : 1 - Math.exp(-dt * rate);
     s.first = false;
     cam.position.lerp(tmp.pos, k);
@@ -382,7 +420,8 @@ function Sun() {
     const inCabin = v.stage === 'cabin';
     // inside, lift the sun a little so shafts reach the seats instead of skimming the ceiling
     const elev = inCabin ? Math.max(dir.y, 0.3) : dir.y;
-    l.intensity += (p.sunIntensity * (inCabin ? 1.7 : 1) - l.intensity) * k;
+    // without shadows the sun would flood the whole cabin, so indoors it only counts when shadows are on
+    l.intensity += (p.sunIntensity * (inCabin ? (quality === 'high' ? 1.7 : 0.25) : 1) - l.intensity) * k;
     if (inCabin) l.target.position.set(0, 1, THREE.MathUtils.clamp(camera.position.z, 2, L - 2));
     else l.target.position.set(AIR[0], AIR[1], AIR[2]);
     l.position.set(l.target.position.x + dir.x * 90, l.target.position.y + elev * 90, l.target.position.z + dir.z * 90);

@@ -5,7 +5,7 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { SEAT_BY_ID, trayCentre, type CabinClass } from '@/lib/cabin';
 import { useBooking, useView } from '@/lib/store';
-import { roundedShape } from './cabinGeometry';
+import { roundedShape } from './geoKit';
 import { woodMap } from './textures';
 
 /* A small kit for modelling food out of primitives. Units are metres; y = 0 is the tray surface. */

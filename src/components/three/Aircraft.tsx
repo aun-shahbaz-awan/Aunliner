@@ -478,7 +478,8 @@ const wingY = (x: number) => WING_Y + 0.088 * x + Math.pow(x / SEMI, 3) * 0.7;
 /** Wing with a straight inboard trailing edge and a blended winglet. side = 1 is the right wing. */
 function wingGeometry(side: 1 | -1): THREE.BufferGeometry {
   const ribs: Rib[] = [];
-  for (const x of [0, 1.6, 3.1, 5, 7.5, KINK, 13, 16, 19, 22, 25, 28, 30, SEMI]) {
+  // the wing starts at the fuselage side: a root carried through to the centre line would rise through the cabin floor
+  for (const x of [2.86, 3.6, 5, 7.5, KINK, 13, 16, 19, 22, 25, 28, 30, SEMI]) {
     const slope = 0.088 + (3 * 0.7 * x * x) / SEMI ** 3;
     const l = Math.hypot(1, slope);
     ribs.push({ le: [side * x, wingY(x), wingLE(x)], chord: wingChord(x), up: [(-slope / l) * side, 1 / l, 0], t: 0.14 - 0.045 * (x / SEMI) });

@@ -226,9 +226,9 @@ export const CLASS_INFO: Record<CabinClass, ClassInfo> = {
     width: '18 in',
     recline: '5 in',
     screen: '13.3″ HD',
-    material: 'Graphite weave',
-    color: '#2f3640',
-    accent: '#20252c',
+    material: 'Ink-blue weave',
+    color: '#3e4d69',
+    accent: '#28324a',
     perks: ['Seat-back entertainment', 'USB-C power', 'Hot meal included', 'Free messaging Wi-Fi'],
   },
 };
