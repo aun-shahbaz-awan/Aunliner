@@ -5,13 +5,14 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, PerformanceMonitor } from '@react-three/drei';
 import { Bloom, EffectComposer, N8AO, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
-import { ToneMappingMode } from 'postprocessing';
+import { SMAAPreset, ToneMappingMode } from 'postprocessing';
 import { CABIN, SEAT_BY_ID, aisleXAt, occupiedSet, seatEye, trayCentre } from '@/lib/cabin';
 import { useBooking, useView } from '@/lib/store';
 import { Aircraft } from './Aircraft';
 import Cabin from './Cabin';
 import MealService from './Meals';
 import { SkyAndClouds, SKY_PRESETS } from './Sky';
+import { loadSurfaces } from './surfaces';
 
 /** Where the aircraft's own origin sits in cabin coordinates (cabin floor is y = 0, front wall z = 0). */
 const AIR: [number, number, number] = [0, CABIN.centerY, 28];
@@ -62,7 +63,8 @@ function AircraftRig() {
       const p = camera.position;
       const inside = Math.abs(p.x) < 3.02 && p.z > -0.6 && p.z < L + 0.6 && p.y < 3.95 && p.y > -1.2;
       const cut = v.stage === 'cabin' && v.step === 'seats' && v.mode === 'overview' && !v.boarding;
-      body.current.visible = !inside && !cut;
+      body.current.visible = !inside;
+      g.visible = !cut; // the cut-away shows the cabin alone
     }
   });
 
@@ -102,13 +104,17 @@ function Director() {
     if (cam) {
       const v = cam.split(',').map(Number);
       if (v.length >= 6 && v.every((n) => Number.isFinite(n))) s.inspect = v;
+      (window as unknown as { __cam?: (v: number[]) => void }).__cam = (v) => {
+        s.inspect = v;
+        s.first = true; // jump, do not glide
+      };
     }
     const icam = new URLSearchParams(window.location.search).get('icam');
     if (icam) {
       // ?icam=x,y,z,tx,ty,tz[,fov] (cabin frame) pins the interior camera, for checking the model
       const v = icam.split(',').map(Number);
       if (v.length >= 6 && v.every((n) => Number.isFinite(n))) s.inspectIn = v;
-      const dbg = window as unknown as { __icam?: (v: number[]) => void; __stats?: () => { triangles: number; calls: number } };
+      const dbg = window as unknown as { __icam?: (v: number[]) => void; __stats?: () => { triangles: number; calls: number; list: number[][] } };
       dbg.__icam = (v) => {
         s.inspectIn = v;
       };
@@ -116,15 +122,17 @@ function Director() {
         // triangles and draw calls of everything currently visible
         let triangles = 0;
         let calls = 0;
+        const list: number[][] = [];
         scene.traverseVisible((o) => {
           const m = o as THREE.Mesh & { count?: number };
           if (!m.isMesh || !m.geometry) return;
           const g = m.geometry;
           const n = (g.index ? g.index.count : g.attributes.position.count) / 3;
           triangles += n * (m.count ?? 1);
+          list.push([Math.round(n), m.count ?? 1, Math.round(n * (m.count ?? 1))]);
           calls++;
         });
-        return { triangles: Math.round(triangles), calls };
+        return { triangles: Math.round(triangles), calls, list: list.sort((a, b) => b[2] - a[2]).slice(0, 16) };
       };
     }
     const unitsPerPx = () => (2 * s.dist * Math.tan((38 * Math.PI) / 360)) / el.clientHeight;
@@ -412,7 +420,7 @@ function Sun() {
     const l = light.current;
     if (!l) return;
     const v = useView.getState();
-    scene.environmentIntensity += ((v.stage === 'cabin' ? 0.28 : 0.6) - scene.environmentIntensity) * (1 - Math.exp(-dt * 2));
+    scene.environmentIntensity += ((v.stage === 'cabin' ? 0.28 : 0.88) - scene.environmentIntensity) * (1 - Math.exp(-dt * 2));
     const p = SKY_PRESETS[v.sky];
     const k = 1 - Math.exp(-dt * 1.8);
     dir.lerp(tmp.v.set(...p.sunDir), k).normalize();
@@ -451,7 +459,7 @@ function Sun() {
         ref={light}
         castShadow={quality === 'high'}
         intensity={3}
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={[4096, 4096]}
         shadow-bias={-0.0004}
         shadow-normalBias={0.035}
       />
@@ -459,18 +467,14 @@ function Sun() {
   );
 }
 
+/** Reflections outside are a capture of the actual sky and cloud deck, so the paint mirrors clouds and the horizon. */
 function SkyEnvironment() {
   const sky = useView((s) => s.sky);
   const p = SKY_PRESETS[sky];
-  const d = p.sunDir;
   return (
-    <Environment key={sky} resolution={128} frames={1}>
-      <color attach="background" args={[p.mid]} />
-      <Lightformer form="rect" intensity={1.6} color={p.top} position={[0, 12, 0]} rotation-x={Math.PI / 2} scale={[40, 40, 1]} />
-      <Lightformer form="rect" intensity={1.2} color={p.horizon} position={[0, 0, 14]} scale={[60, 5, 1]} target={[0, 0, 0]} />
-      <Lightformer form="rect" intensity={1.2} color={p.horizon} position={[0, 0, -14]} scale={[60, 5, 1]} target={[0, 0, 0]} />
-      <Lightformer form="circle" intensity={p.sunIntensity * 2.4} color={p.sun} position={[d[0] * 12, Math.max(d[1], 0.15) * 12, d[2] * 12]} scale={5} target={[0, 0, 0]} />
-      <Lightformer form="rect" intensity={0.9} color={p.cloudLit} position={[0, -10, 0]} rotation-x={-Math.PI / 2} scale={[40, 40, 1]} />
+    <Environment key={sky} resolution={512} frames={1} near={1} far={4000}>
+      <SkyAndClouds time={sky} still />
+      <Lightformer form="rect" intensity={0.5} color={p.top} position={[0, 60, 0]} rotation-x={Math.PI / 2} scale={[60, 60, 1]} />
     </Environment>
   );
 }
@@ -479,12 +483,14 @@ function SkyEnvironment() {
 
 function Effects() {
   const stage = useView((s) => s.stage);
+  const dpr = useThree((s) => s.viewport.dpr);
+  const inside = stage === 'cabin';
   return (
     <EffectComposer multisampling={0} enableNormalPass={false}>
-      <N8AO halfRes aoRadius={stage === 'cabin' ? 0.55 : 2.4} distanceFalloff={1} intensity={stage === 'cabin' ? 2.6 : 1.6} quality="medium" />
-      <Bloom mipmapBlur intensity={0.5} luminanceThreshold={1.02} luminanceSmoothing={0.25} radius={0.72} />
-      <Vignette offset={0.22} darkness={0.5} />
-      <SMAA />
+      <N8AO halfRes={dpr > 1.1} depthAwareUpsampling aoRadius={inside ? 0.42 : 2.4} distanceFalloff={1} intensity={inside ? 2.2 : 1.5} quality="high" />
+      <Bloom mipmapBlur intensity={0.42} luminanceThreshold={1.02} luminanceSmoothing={0.25} radius={0.7} />
+      <Vignette offset={0.2} darkness={0.38} />
+      <SMAA preset={SMAAPreset.HIGH} />
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
     </EffectComposer>
   );
@@ -517,6 +523,8 @@ function Scene() {
   return (
     <>
       <RendererSetup />
+      {/* first, so everything below reacts to where the camera is in this frame, not the last one */}
+      <Director />
       <SkyAndClouds time={sky} speed={stage === 'cabin' ? 0.14 : 0.2} />
       <Sun />
       <SkyEnvironment />
@@ -527,15 +535,62 @@ function Scene() {
           <MealService />
         </group>
       )}
-      <Director />
       {quality === 'high' && <Effects />}
     </>
   );
 }
 
+/**
+ * Holds the scene back until its surfaces are loaded, then lifts the loading screen once two frames are drawn.
+ */
+function WhenLoaded({ children }: { children: React.ReactNode }) {
+  const gl = useThree((s) => s.gl);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void loadSurfaces(gl).then(() => {
+      if (!live) return;
+      setLoaded(true);
+      requestAnimationFrame(() => requestAnimationFrame(() => useView.setState({ ready: true })));
+    });
+    return () => {
+      live = false;
+    };
+  }, [gl]);
+  return loaded ? <>{children}</> : null;
+}
+
+/**
+ * Keeps the picture as sharp as the machine can draw smoothly. It starts at the screen's own resolution (up to 2x) and
+ * steps down one notch at a time; shadows and shading are only given up when the lowest resolution is still too slow.
+ */
+function useSharpness() {
+  const quality = useView((s) => s.quality);
+  const steps = useMemo(() => {
+    const max = Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1);
+    return [max, ...[1.6, 1.25, 1].filter((v) => v < max - 0.1)];
+  }, []);
+  const [step, setStep] = useState(0);
+  const quiet = useRef(0);
+  useEffect(() => {
+    // building the cabin or changing stage always costs a moment: do not judge the machine by it
+    quiet.current = performance.now() + 5000;
+    return useView.subscribe((a, b) => {
+      if (a.stage !== b.stage || a.boarding !== b.boarding || a.ready !== b.ready || a.sky !== b.sky) quiet.current = performance.now() + 4000;
+    });
+  }, []);
+  const slower = () => {
+    if (performance.now() < quiet.current || document.hidden) return;
+    quiet.current = performance.now() + 2500;
+    if (step < steps.length - 1) setStep(step + 1);
+    else useView.getState().setQuality('low');
+  };
+  return { dpr: quality === 'high' ? steps[step] : 1, slower };
+}
+
 /** The persistent 3D world behind every page: sky, aircraft and cabin, with one camera that travels between them. */
 export default function World() {
-  const quality = useView((s) => s.quality);
+  const { dpr, slower } = useSharpness();
   const [auto, setAuto] = useState(true);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get('q');
@@ -550,15 +605,17 @@ export default function World() {
         shadows
         flat
         camera={{ fov: 36, near: 0.1, far: 4500, position: [88, 9, -18] }}
-        dpr={quality === 'high' ? [1, 1.5] : [1, 1]}
+        dpr={dpr}
         gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
         onPointerMissed={() => useView.getState().setHover(null)}
-        onCreated={() => requestAnimationFrame(() => requestAnimationFrame(() => useView.setState({ ready: true })))}
       >
-        {auto && <PerformanceMonitor onDecline={() => useView.getState().setQuality('low')} flipflops={1} />}
-        <Suspense fallback={null}>
-          <Scene />
-        </Suspense>
+        {/* below 40 frames a second counts as slow, whatever the screen's refresh rate */}
+        {auto && <PerformanceMonitor bounds={() => [40, 1000]} onDecline={slower} />}
+        <WhenLoaded>
+          <Suspense fallback={null}>
+            <Scene />
+          </Suspense>
+        </WhenLoaded>
       </Canvas>
     </div>
   );

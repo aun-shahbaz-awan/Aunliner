@@ -1,9 +1,22 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 /** Small modelling kit shared by the seat and cabin generators. Everything returns painted, mergeable geometry. */
 
 export type P2 = [number, number];
+
+let fine = false;
+
+/** Runs a generator at full detail: rounded edges, more segments, modelled seams. For the seats close to the camera. */
+export function inDetail<T>(make: () => T): T {
+  fine = true;
+  try {
+    return make();
+  } finally {
+    fine = false;
+  }
+}
 
 export function paint(g: THREE.BufferGeometry, color: string | number): THREE.BufferGeometry {
   const n = g.attributes.position.count;
@@ -52,12 +65,12 @@ export function extrude(shape: THREE.Shape, depth: number, bevel: number, curve 
     bevelThickness: bevel,
     bevelSize: bevel,
     bevelOffset: -bevel,
-    bevelSegments: bevel > 0.012 ? 2 : 1,
-    curveSegments: curve,
+    bevelSegments: fine ? 2 : bevel > 0.012 ? 2 : 1,
+    curveSegments: fine ? 5 : curve,
     steps: 1,
   });
   g.translate(0, 0, -d / 2);
-  return g;
+  return toCreasedNormals(g, 0.7);
 }
 
 /** Side profile given in (z, y), extruded across the seat width. */
@@ -77,21 +90,22 @@ export function upward(pts: P2[], y0: number, h: number, color: string | number,
 }
 
 export function box(w: number, h: number, d: number, x: number, y: number, z: number, color: string | number, rx = 0): THREE.BufferGeometry {
-  const g: THREE.BufferGeometry = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+  const r = Math.min(0.005, Math.min(w, h, d) * 0.36);
+  const g: THREE.BufferGeometry = fine ? new RoundedBoxGeometry(w, h, d, 1, r) : new THREE.BoxGeometry(w, h, d).toNonIndexed();
   if (rx) g.rotateX(rx);
   g.translate(x, y, z);
   return paint(g, color);
 }
 
 export function cyl(rt: number, rb: number, h: number, x: number, y: number, z: number, color: string | number, seg = 14): THREE.BufferGeometry {
-  const g: THREE.BufferGeometry = new THREE.CylinderGeometry(rt, rb, h, seg).toNonIndexed();
+  const g: THREE.BufferGeometry = new THREE.CylinderGeometry(rt, rb, h, fine ? Math.round(seg * 1.5) : seg).toNonIndexed();
   g.translate(x, y, z);
   return paint(g, color);
 }
 
 /** Round tube lying across the cabin (along x). */
 export function tubeX(r: number, len: number, x: number, y: number, z: number, color: string | number, seg = 10): THREE.BufferGeometry {
-  const g: THREE.BufferGeometry = new THREE.CylinderGeometry(r, r, len, seg).toNonIndexed();
+  const g: THREE.BufferGeometry = new THREE.CylinderGeometry(r, r, len, fine ? Math.round(seg * 1.5) : seg).toNonIndexed();
   g.rotateZ(Math.PI / 2);
   g.translate(x, y, z);
   return paint(g, color);
@@ -102,7 +116,7 @@ export function bar(a: [number, number, number], b: [number, number, number], r:
   const va = new THREE.Vector3(...a);
   const vb = new THREE.Vector3(...b);
   const len = va.distanceTo(vb);
-  const g: THREE.BufferGeometry = new THREE.CylinderGeometry(r, r, len, seg).toNonIndexed();
+  const g: THREE.BufferGeometry = new THREE.CylinderGeometry(r, r, len, fine ? Math.round(seg * 1.5) : seg).toNonIndexed();
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize());
   g.applyQuaternion(q);
   g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
@@ -157,7 +171,7 @@ export interface PillowOpts {
   /** corner radius of the outline, seen from the front */
   rEnd?: number;
   nx?: number;
-  /** steps along the middle of the pad; the rounded ends add three each */
+  /** steps along the middle of the pad; the rounded ends add three each, or six in full detail */
   nv?: number;
   /** width multiplier along the length, v in 0..1 */
   width?: (v: number) => number;
@@ -169,6 +183,10 @@ export interface PillowOpts {
   bend?: (v: number) => number;
   /** colour multiplier; f is 0 on the front face and 1 on the back */
   shade?: (u: number, v: number, f: number) => number;
+  /** seams sewn into the front face: positions across (u, -1..1) and along (v, 0..1), and how deep they pull */
+  seamU?: number[];
+  seamV?: number[];
+  seamDepth?: number;
   /** fixed texture coordinate, for parts that should stay plain where the map has a pattern */
   flatUv?: [number, number];
 }
@@ -178,12 +196,30 @@ export interface PillowOpts {
  * Local frame: x across, y from 0 to len, z through the thickness with the front face at -z.
  */
 export function pillow(o: PillowOpts): THREE.BufferGeometry {
-  const nx = o.nx ?? 6;
-  const nv = o.nv ?? 6;
-  const cs = 2;
+  const nx = (o.nx ?? 6) * (fine ? 2 : 1);
+  const nv = fine ? (o.nv ?? 6) + 4 : (o.nv ?? 6);
+  const cs = fine ? 4 : 2;
+  const seamU = fine ? (o.seamU ?? []) : [];
+  const seamV = fine ? (o.seamV ?? []) : [];
+  const SW = 0.0065; // half-width of a seam in metres
+  const near = [-2.4, -1, 0, 1, 2.4];
   const a0 = o.w / 2;
   const b0 = o.t / 2;
   const rEnd = o.rEnd ?? Math.min(o.w, o.len) * 0.14;
+  // positions across the front face, bunched round each seam
+  const across01: number[] = [];
+  for (let i = 1; i < nx; i++) {
+    const f = -1 + (2 * i) / nx;
+    if (!seamU.some((q) => Math.abs(q - f) * a0 < SW * 4)) across01.push(f);
+  }
+  for (const q of seamU) for (const k of near) across01.push(q + (k * SW) / a0);
+  across01.sort((p, q) => p - q);
+  const pull = (u: number, v: number) => {
+    let d = 0;
+    for (const q of seamU) d = Math.max(d, Math.exp(-((((u - q) * a0) / SW) ** 2)));
+    for (const q of seamV) d = Math.max(d, Math.exp(-((((v - q) * o.len) / SW) ** 2)));
+    return d;
+  };
   // ring template: [side of the slab, parameter]; built per station because radii change
   const ring = (a: number, b: number, rc: number): { x: number; z: number; f: number }[] => {
     const pts: { x: number; z: number; f: number }[] = [];
@@ -196,10 +232,11 @@ export function pillow(o: PillowOpts): THREE.BufferGeometry {
       }
     };
     // front edge, left to right (z = -b)
-    for (let i = 1; i < nx; i++) pts.push({ x: -ax + (2 * ax * i) / nx, z: -b, f: 0 });
+    for (const q of across01) pts.push({ x: ax * q, z: -b, f: 0 });
     arc(ax, -bz, -Math.PI / 2); // front right corner
     arc(ax, bz, 0); // back right corner
-    for (let i = 1; i < 3; i++) pts.push({ x: ax - (2 * ax * i) / 3, z: b, f: 0 });
+    const nb = 3;
+    for (let i = 1; i < nb; i++) pts.push({ x: ax - (2 * ax * i) / nb, z: b, f: 0 });
     arc(-ax, bz, Math.PI / 2); // back left corner
     arc(-ax, -bz, Math.PI); // front left corner
     for (const p of pts) p.f = b > 1e-6 ? Math.min(1, Math.max(0, (p.z / b + 1) / 2)) : 0.5;
@@ -212,9 +249,16 @@ export function pillow(o: PillowOpts): THREE.BufferGeometry {
   const base = new THREE.Color(o.color);
   // stations: three steps round each end, where the outline turns, then even steps along the middle
   const zone = Math.min(0.45, Math.max(rEnd, b0) / o.len);
-  const vs: number[] = [0, zone * 0.18, zone * 0.55];
-  for (let j = 0; j <= nv; j++) vs.push(zone + ((1 - 2 * zone) * j) / nv);
-  vs.push(1 - zone * 0.55, 1 - zone * 0.18, 1);
+  const vs: number[] = [];
+  if (fine) for (let j = 0; j < 6; j++) vs.push(zone * (1 - Math.cos((j / 6) * (Math.PI / 2))));
+  else vs.push(0, zone * 0.18, zone * 0.55);
+  for (const q of vs.slice()) vs.push(1 - q);
+  for (let j = 0; j <= nv; j++) {
+    const v = zone + ((1 - 2 * zone) * j) / nv;
+    if (!seamV.some((q) => Math.abs(q - v) * o.len < SW * 4)) vs.push(v);
+  }
+  for (const q of seamV) for (const k of near) vs.push(q + (k * SW) / o.len);
+  vs.sort((p, q) => p - q);
   const rows = vs.length - 1;
   for (const v of vs) {
     const dEnd = Math.min(v, 1 - v) * o.len;
@@ -223,20 +267,27 @@ export function pillow(o: PillowOpts): THREE.BufferGeometry {
     let a = a0 * wMul;
     let b = b0 * tMul;
     const rt = b * 0.92;
+    const full = b;
     if (dEnd < rt) b *= Math.sqrt(Math.max(0, 1 - (1 - dEnd / rt) ** 2));
     if (dEnd < rEnd) a -= rEnd * (1 - Math.sqrt(Math.max(0, 1 - (1 - dEnd / rEnd) ** 2)));
     a = Math.max(a, 0.001);
-    b = Math.max(b, 0.0004);
+    b = Math.max(b, 0);
     const rc = Math.min(o.rc ?? b0 * 0.9, b, a);
     const pts = ring(a, b, rc);
     const shift = o.bend ? o.bend(v) : 0;
     for (const p of pts) {
       const u = a0 > 0 ? p.x / a0 : 0;
-      const swell = o.front ? o.front(u, v) * (1 - p.f) * Math.min(1, b / (b0 * 0.6)) : 0;
+      const flat = (1 - p.f) * Math.min(1, b / (b0 * 0.6));
+      const sew = fine && p.f < 0.4 && (seamU.length || seamV.length) ? pull(u, v) : 0;
+      const swell = (o.front ? o.front(u, v) : 0) * flat - sew * (o.seamDepth ?? 0.007) * flat;
       pos.push(p.x, v * o.len, p.z - swell + shift);
       if (o.flatUv) uv.push(o.flatUv[0], o.flatUv[1]);
-      else uv.push(p.x + (p.f > 0.5 ? 0.37 : 0), v * o.len + p.z);
-      const s = o.shade ? o.shade(u, v, p.f) : 1 - 0.14 * p.f;
+      else {
+        // follow the surface over the rounded sides and ends, so patterns are not smeared there
+        const wrap = p.z <= 0 ? Math.abs(p.x) + p.z + b : 2 * a - Math.abs(p.x) + b + p.z;
+        uv.push(Math.sign(p.x) * wrap, v * o.len + (v < 0.5 ? b - full : full - b));
+      }
+      const s = (o.shade ? o.shade(u, v, p.f) : 1 - 0.14 * p.f) * (1 - 0.45 * sew);
       col.push(base.r * s, base.g * s, base.b * s);
     }
   }

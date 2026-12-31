@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { CabinClass } from '@/lib/cabin';
-import { across, bar, box, cyl, grey, lay, merge, pillow, smooth, stand, tubeX, upward, type P2 } from './geoKit';
+import { across, bar, box, cyl, grey, inDetail, lay, merge, pillow, smooth, stand, tubeX, upward, type P2 } from './geoKit';
 
 const C = {
   shell: '#565a61',
@@ -11,7 +11,7 @@ const C = {
   tray: '#74777d',
   metal: '#a3a7ae',
   metalDark: '#5d6066',
-  cloth: '#efece6',
+  cloth: '#cdc8be',
   belt: '#141518',
   buckle: '#c4c7cc',
   vest: '#c9531a',
@@ -27,7 +27,7 @@ export interface SeatGeometry {
   soft: THREE.BufferGeometry;
   /** shells, frames and fittings in their own colours */
   hard: THREE.BufferGeometry;
-  /** polished veneer, only in the suites */
+  /** polished veneer in the suites; the laundered headrest cover on row seats */
   trim?: THREE.BufferGeometry;
 }
 
@@ -54,6 +54,8 @@ function rowSeat(premium: boolean): SeatGeometry {
         color: grey(0.96),
         rEnd: 0.07,
         nv: 4,
+        seamU: [-0.7, 0.7],
+        seamV: [0.3],
         front: (u, v) => 0.013 * Math.abs(u) ** 3 - 0.03 * (1 - smooth(0, 0.3, v)) ** 2 - 0.012 * smooth(0.72, 1, v),
         shade: (u, v, f) => (1 - 0.32 * f) * (1 - 0.16 * smooth(0.78, 1, v)),
       }),
@@ -71,10 +73,12 @@ function rowSeat(premium: boolean): SeatGeometry {
         color: grey(0.86),
         rEnd: 0.075,
         nv: 6,
+        seamU: [-0.62, 0.62],
+        seamV: [0.3, 0.52],
         width: (v) => 1 - 0.07 * smooth(0.55, 1, v),
         front: (u, v) =>
           0.016 * Math.exp(-(((v - 0.2) / 0.17) ** 2)) + 0.024 * Math.abs(u) ** 2.4 * smooth(0.04, 0.2, v) * (1 - smooth(0.8, 1, v)),
-        shade: (u, v, f) => (1 - 0.2 * f) * (0.84 + 0.16 * smooth(0, 0.16, v)) * (1 - 0.16 * Math.exp(-(((Math.abs(u) - 0.62) / 0.12) ** 2)) * (1 - f)),
+        shade: (u, v, f) => (1 - 0.2 * f) * (0.84 + 0.16 * smooth(0, 0.16, v)),
       }),
       lean,
       0,
@@ -135,14 +139,6 @@ function rowSeat(premium: boolean): SeatGeometry {
       0.43,
       bz(0.43) - 0.015,
     ),
-    // laundered headrest cover over the top of the headrest
-    stand(
-      pillow({ w: (premium ? 0.34 : 0.31) - 0.014, len: 0.112, t: 0.066, color: C.cloth, rEnd: 0.045, nx: 4, nv: 1, front: (u) => 0.027 * Math.abs(u) ** 2, shade: (u, v, f) => 1 - 0.1 * f }),
-      lean,
-      0,
-      top - 0.065 + 0.1,
-      bz(top - 0.065 + 0.1) - 0.03 - 0.046 - 0.016,
-    ),
     box(bezelW + 0.045, bezelH + 0.05, 0.012, 0, ys - 0.006, bz(ys) + 0.005, C.shellDark, lean),
     box(bezelW, bezelH, 0.014, 0, ys, bz(ys) + 0.008, C.bezel, lean),
     box(0.03, 0.007, 0.006, bezelW / 2 - 0.03, ys - bezelH / 2 - 0.014, bz(ys - bezelH / 2 - 0.014) + 0.011, C.metal, lean),
@@ -190,7 +186,16 @@ function rowSeat(premium: boolean): SeatGeometry {
       tubeX(0.012, w - 0.12, 0, 0.16, -0.62, C.metal, 8),
     );
   }
-  return { soft: merge(soft), hard: merge(hard) };
+  // laundered headrest cover over the top of the headrest
+  const cover =
+    stand(
+      pillow({ w: (premium ? 0.34 : 0.31) - 0.014, len: 0.112, t: 0.066, color: C.cloth, rEnd: 0.045, nx: 4, nv: 1, front: (u) => 0.027 * Math.abs(u) ** 2, shade: (u, v, f) => 1 - 0.1 * f }),
+      lean,
+      0,
+      top - 0.065 + 0.1,
+      bz(top - 0.065 + 0.1) - 0.03 - 0.046 - 0.016,
+    );
+  return { soft: merge(soft), hard: merge(hard), trim: merge([cover]) };
 }
 
 /** Plain (unquilted) point of the leather map, for bolsters and small pads. */
@@ -225,6 +230,8 @@ function businessPod(): SeatGeometry {
         rEnd: 0.09,
         nx: 7,
         nv: 8,
+        seamU: [-0.72, 0.72],
+        seamDepth: 0.01,
         width: (v) => 1 - 0.06 * smooth(0.6, 1, v),
         front: (u, v) => 0.018 * Math.exp(-(((v - 0.2) / 0.18) ** 2)) + 0.03 * Math.abs(u) ** 2.6 * smooth(0.04, 0.2, v) * (1 - smooth(0.82, 1, v)),
         shade: (u, v, f) => (1 - 0.2 * f) * (0.85 + 0.15 * smooth(0, 0.16, v)),
@@ -306,6 +313,8 @@ function firstSuite(): SeatGeometry {
         rEnd: 0.1,
         nx: 8,
         nv: 8,
+        seamU: [-0.74, 0.74],
+        seamDepth: 0.011,
         width: (v) => 1 - 0.06 * smooth(0.6, 1, v),
         front: (u, v) => 0.02 * Math.exp(-(((v - 0.2) / 0.18) ** 2)) + 0.034 * Math.abs(u) ** 2.6 * smooth(0.04, 0.2, v) * (1 - smooth(0.82, 1, v)),
         shade: (u, v, f) => (1 - 0.2 * f) * (0.85 + 0.15 * smooth(0, 0.16, v)),
@@ -369,12 +378,46 @@ function firstSuite(): SeatGeometry {
   return { soft: merge(soft), hard: merge(hard), trim: merge(trim) };
 }
 
-/** Seat models with their origin on the floor, facing the nose (-z). */
-export function seatGeometry(cls: CabinClass): SeatGeometry {
+/** Seat models with their origin on the floor, facing the nose (-z). `near` builds the full-detail version. */
+export function seatGeometry(cls: CabinClass, near = false): SeatGeometry {
+  if (near) return inDetail(() => seatGeometry(cls));
   if (cls === 'economy') return rowSeat(false);
   if (cls === 'premium') return rowSeat(true);
   if (cls === 'business') return businessPod();
   return firstSuite();
+}
+
+/** What waits on a seat that is already taken: a folded blanket with its paper band, and a pillow against the back. */
+export function comfortKit(): { blanket: THREE.BufferGeometry; pillow: THREE.BufferGeometry } {
+    const folds = [0, 1, 2].map((k) =>
+      lay(
+        pillow({ w: 0.3 - k * 0.004, len: 0.225 - k * 0.004, t: 0.03, color: '#8f8a84', rc: 0.014, rEnd: 0.016, nx: 5, nv: 3, front: (u, v) => 0.003 * Math.sin(u * 5 + k) * Math.sin(v * 7 + k * 2) }),
+        0,
+        k * 0.003,
+        0.522 + k * 0.027,
+        -0.225 + k * 0.002,
+      ),
+    );
+    const band = box(0.05, 0.09, 0.232, 0.02, 0.552, -0.112, '#ff660a');
+    const cushion = stand(
+      pillow({
+        w: 0.37,
+        len: 0.27,
+        t: 0.11,
+        color: grey(1),
+        rc: 0.05,
+        rEnd: 0.05,
+        nx: 8,
+        nv: 8,
+        thick: (v) => 0.55 + 0.45 * Math.sin(Math.PI * v),
+        front: (u, v) => 0.02 * (1 - u * u) * Math.sin(Math.PI * v) - 0.006 * Math.exp(-(((u - 0.15 * v) / 0.12) ** 2)) * v,
+      }),
+      0.24,
+      0,
+      0.52,
+      0.115,
+    );
+    return { blanket: merge([...folds, band]), pillow: merge([cushion]) };
 }
 
 /** Where the lamp shade sits in a luxury pod (unmirrored), for the glow sprites. */

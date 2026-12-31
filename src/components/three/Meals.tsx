@@ -6,7 +6,7 @@ import { useFrame } from '@react-three/fiber';
 import { SEAT_BY_ID, trayCentre, type CabinClass } from '@/lib/cabin';
 import { useBooking, useView } from '@/lib/store';
 import { roundedShape } from './geoKit';
-import { woodMap } from './textures';
+import { surface } from './surfaces';
 
 /* A small kit for modelling food out of primitives. Units are metres; y = 0 is the tray surface. */
 
@@ -24,7 +24,7 @@ function mat(color: string, o: MatOpts = {}): THREE.Material {
   const key = `${color}|${o.rough ?? 0.7}|${o.metal ?? 0}|${o.clear ?? 0}|${o.opacity ?? 1}`;
   let m = matCache.get(key);
   if (!m) {
-    m = new THREE.MeshPhysicalMaterial({
+    const p = new THREE.MeshPhysicalMaterial({
       color,
       roughness: o.rough ?? 0.7,
       metalness: o.metal ?? 0,
@@ -34,6 +34,9 @@ function mat(color: string, o: MatOpts = {}): THREE.Material {
       opacity: o.opacity ?? 1,
       depthWrite: (o.opacity ?? 1) >= 1,
     });
+    // food is never one flat colour: matte parts get a fine crumb and uneven tone
+    const matte = (o.rough ?? 0.7) >= 0.4 && !o.metal && (o.opacity ?? 1) >= 1;
+    m = matte ? surface(p, { detail: 'leather-d', size: 0.045, normal: 0.45, tone: 0.3, rough: 0.3, smudge: 0.3 }) : p;
     matCache.set(key, m);
   }
   return m;
@@ -313,20 +316,30 @@ function Tray({ cls }: { cls: CabinClass }) {
     g.translate(0, -0.003, 0);
     return g;
   }, [w, d]);
-  const wood = useMemo(() => woodMap([1.4, 1]), []);
+  const mats = useMemo(
+    () => ({
+      top: lux
+        ? surface(new THREE.MeshPhysicalMaterial({ roughness: 0.36, clearcoat: 0.9, clearcoatRoughness: 0.1 }), {
+            detail: 'walnut-d',
+            size: 0.35,
+            normal: 0.3,
+            tone: 0,
+            rough: 0.4,
+            smudge: 0.3,
+            veneer: 'walnut',
+            veneerSize: 0.7,
+          })
+        : surface(new THREE.MeshPhysicalMaterial({ color: '#d2d3d5', roughness: 0.46, clearcoat: 0.2 }), { detail: 'plastic-d', size: 0.05, normal: 0.35, tone: 0.05, rough: 0.25, smudge: 0.35 }),
+      linen: surface(new THREE.MeshPhysicalMaterial({ color: lux ? '#efeae0' : '#343840', roughness: 0.95, sheen: 0.4 }), { detail: 'linen-d', size: 0.1, normal: 1.1, tone: 0.45, rough: 0, smudge: 0 }),
+    }),
+    [lux],
+  );
   return (
     <group>
-      <mesh geometry={geo} castShadow receiveShadow>
-        {lux ? (
-          <meshPhysicalMaterial map={wood} roughness={0.35} clearcoat={0.7} clearcoatRoughness={0.2} />
-        ) : (
-          <meshPhysicalMaterial color="#d2d3d5" roughness={0.42} clearcoat={0.3} />
-        )}
-      </mesh>
+      <mesh geometry={geo} material={mats.top} castShadow receiveShadow />
       {/* linen placemat */}
-      <mesh position={[0, 0.0012, 0]} rotation-x={-Math.PI / 2} receiveShadow>
+      <mesh position={[0, 0.0012, 0]} rotation-x={-Math.PI / 2} material={mats.linen} receiveShadow>
         <planeGeometry args={[w - 0.05, d - 0.04]} />
-        <meshStandardMaterial color={lux ? '#efeae0' : '#2f3238'} roughness={0.95} />
       </mesh>
       {!lux &&
         [-1, 1].map((s) => (

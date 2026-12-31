@@ -36,8 +36,8 @@ export const SKY_PRESETS: Record<SkyTime, SkyPreset> = {
     stars: 0,
     sunIntensity: 2.4,
     hemiSky: '#ffd2c2',
-    hemiGround: '#4a5590',
-    hemiIntensity: 0.5,
+    hemiGround: '#8d86b4',
+    hemiIntensity: 1.15,
     glow: 0.5,
   },
   day: {
@@ -68,8 +68,8 @@ export const SKY_PRESETS: Record<SkyTime, SkyPreset> = {
     stars: 0,
     sunIntensity: 2.6,
     hemiSky: '#ffc9a0',
-    hemiGround: '#3a3462',
-    hemiIntensity: 0.45,
+    hemiGround: '#a07a92',
+    hemiIntensity: 1.5,
     glow: 0.7,
   },
   night: {
@@ -210,10 +210,12 @@ interface SkyProps {
   /** how fast the cloud deck streams past (noise units per second, toward +z) */
   speed?: number;
   scale?: number;
+  /** for the reflection capture: start on the right colours, because it is only drawn once */
+  still?: boolean;
 }
 
 /** Sky dome with sun, stars and cirrus over a streaming cloud deck. Follows the camera. */
-export function SkyAndClouds({ time, cloudY = -70, speed = 0.16, scale = 0.0046 }: SkyProps) {
+export function SkyAndClouds({ time, cloudY = -70, speed = 0.16, scale = 0.0046, still = false }: SkyProps) {
   const dome = useRef<THREE.Mesh>(null);
   const deck = useRef<THREE.Mesh>(null);
   const preset = SKY_PRESETS[time];
@@ -262,8 +264,26 @@ export function SkyAndClouds({ time, cloudY = -70, speed = 0.16, scale = 0.0046 
     () => ({ a: new THREE.Color(), dir: new THREE.Vector3(), first: true }),
     [],
   );
+  useMemo(() => {
+    if (!still) return;
+    const su = skyMat.uniforms;
+    const cu = cloudMat.uniforms;
+    su.uTop.value.set(preset.top);
+    su.uMid.value.set(preset.mid);
+    su.uHorizon.value.set(preset.horizon);
+    su.uSun.value.set(preset.sun);
+    su.uSunDir.value.set(...preset.sunDir).normalize();
+    su.uStars.value = 0;
+    cu.uLit.value.set(preset.cloudLit);
+    cu.uShade.value.set(preset.cloudShade);
+    cu.uGround.value.set(preset.ground);
+    cu.uHorizon.value.set(preset.horizon);
+    cu.uSun.value.set(preset.sun);
+    cu.uSunDir.value.copy(su.uSunDir.value);
+  }, [still, preset, skyMat, cloudMat]);
 
   useFrame(({ camera }, dt) => {
+    if (still) return;
     const k = t.first ? 1 : 1 - Math.exp(-dt * 1.8);
     t.first = false;
     const su = skyMat.uniforms;
@@ -291,7 +311,7 @@ export function SkyAndClouds({ time, cloudY = -70, speed = 0.16, scale = 0.0046 
       <mesh ref={dome} material={skyMat} renderOrder={-10} frustumCulled={false}>
         <sphereGeometry args={[1800, 48, 24]} />
       </mesh>
-      <mesh ref={deck} material={cloudMat} rotation-x={-Math.PI / 2} frustumCulled={false}>
+      <mesh ref={deck} material={cloudMat} position-y={cloudY} rotation-x={-Math.PI / 2} frustumCulled={false}>
         <circleGeometry args={[1700, 64]} />
       </mesh>
     </>

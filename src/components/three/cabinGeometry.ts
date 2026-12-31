@@ -115,7 +115,7 @@ export function windowBand(side: 1 | -1): THREE.BufferGeometry {
   return faceInward(g);
 }
 
-function rrPoints(w: number, h: number, r: number, n = 5): P2[] {
+function rrPoints(w: number, h: number, r: number, n = 10): P2[] {
   const pts: P2[] = [];
   const cx = w / 2 - r;
   const cy = h / 2 - r;
@@ -196,7 +196,7 @@ export function wallSeamGeometry(side: 1 | -1): THREE.BufferGeometry {
     const a = a0 + ((a1 - a0) * i) / n;
     const cx = Math.cos(a) * side;
     const sy = Math.sin(a);
-    for (const z of [-0.0035, 0.0035]) {
+    for (const z of [-0.0018, 0.0018]) {
       pos.push(r * cx, CY + r * sy, z);
       nor.push(-cx, -sy, 0);
     }

@@ -6,6 +6,7 @@ import { useFrame } from '@react-three/fiber';
 import { useView } from '@/lib/store';
 import { SKY_PRESETS } from './Sky';
 import { BRAND_FONT, whenBrandFontReady } from './textures';
+import { surface } from './surfaces';
 
 /**
  * Exterior of the Aunliner A9: a long-range twinjet lofted from measured sections
@@ -19,7 +20,8 @@ const Z_BODY0 = -28; // nose section ends, constant section starts
 const Z_BODY1 = 22.5; // tail cone starts
 const Z_TAIL = 41;
 const FUSE_LEN = Z_TAIL - Z_NOSE;
-export const BRAND_ORANGE = '#ff4f00';
+/** The brand orange is #ff4f00; the camera's tone curve pulls reds down, so the paint starts lighter to land on it. */
+export const BRAND_ORANGE = '#ff660a';
 export const BRAND_INK = '#14161a';
 
 /* ------------------------------------------------------------------ curves */
@@ -159,7 +161,7 @@ function stations(): number[] {
 
 function fuselageGeometry(): THREE.BufferGeometry {
   const zs = stations();
-  const A = 112;
+  const A = 192;
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
@@ -252,37 +254,33 @@ function panePatch([t0, t1]: [number, number], side: 1 | -1, lift: number, grow 
   return g;
 }
 
-function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+function merged(parts: THREE.BufferGeometry[], withUv = false): THREE.BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
+  const uv: number[] = [];
   for (const p of parts) {
     const g = p.index ? p.toNonIndexed() : p;
     pos.push(...(g.attributes.position.array as Float32Array));
     nor.push(...(g.attributes.normal.array as Float32Array));
+    if (withUv) uv.push(...(g.attributes.uv.array as Float32Array));
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  if (withUv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   return g;
 }
 
 /* ------------------------------------------------------------------ livery */
 
-function liveryTextures(): { map: THREE.CanvasTexture; glow: THREE.CanvasTexture } {
+function liveryTexture(): THREE.CanvasTexture {
   const W = 2048;
   const H = 4096;
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const ctx = c.getContext('2d')!;
-  const e = document.createElement('canvas');
-  e.width = W / 2;
-  e.height = H / 2;
-  const ectx = e.getContext('2d')!;
   const yOf = (z: number) => (1 - (z - Z_NOSE) / FUSE_LEN) * H; // canvas y for a station
-  const pxm = H / FUSE_LEN; // pixels per metre along the fuselage
-  const girth = W / (2 * Math.PI * FUSE_R); // pixels per metre around the constant section
-  const doors = [-26.3, -9.3, 8.7, 20.6];
 
   const draw = () => {
     ctx.fillStyle = '#f7f7f5';
@@ -322,91 +320,313 @@ function liveryTextures(): { map: THREE.CanvasTexture; glow: THREE.CanvasTexture
     ctx.bezierCurveTo(W * 0.82, y0 + 44, W * 0.64, y1 + 284, W * 0.5, y1 + 44);
     ctx.bezierCurveTo(W * 0.36, y1 + 284, W * 0.18, y0 + 44, 0, y0 + 44);
     ctx.stroke();
-    // radome joint, skin joints and doors
-    ctx.strokeStyle = 'rgba(40,46,56,0.09)';
-    ctx.lineWidth = 2;
-    for (const z of [-35.4, -17, -6, 5, 16]) {
-      ctx.beginPath();
-      ctx.moveTo(0, yOf(z));
-      ctx.lineTo(W, yOf(z));
-      ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(40,46,56,0.34)';
-    ctx.lineWidth = 2.5;
-    for (const z of doors) {
-      for (const u of [0.262, 0.738]) {
-        ctx.beginPath();
-        ctx.roundRect(u * W - 0.98 * girth, yOf(z) - 0.55 * pxm, 1.96 * girth, 1.1 * pxm, 14);
-        ctx.stroke();
-        // door window
-        ctx.fillStyle = '#161c28';
-        ctx.beginPath();
-        ctx.roundRect(u * W + (u < 0.5 ? 0.42 : -0.64) * girth, yOf(z) - 0.12 * pxm, 0.22 * girth, 0.24 * pxm, 6);
-        ctx.fill();
-      }
-    }
-    // cabin windows: glass with a light surround
-    ectx.fillStyle = '#000';
-    ectx.fillRect(0, 0, e.width, e.height);
-    const ww = 0.26 * pxm;
-    const wh = 0.36 * girth;
-    for (let z = -27.2; z < 21.6; z += 0.547) {
-      if (doors.some((d) => Math.abs(z - d) < 0.95)) continue;
-      for (const u of [0.2715, 0.7285]) {
-        const x = u * W;
-        const y = yOf(z);
-        ctx.fillStyle = '#d9dbdf';
-        ctx.beginPath();
-        ctx.roundRect(x - wh / 2 - 3, y - ww / 2 - 3, wh + 6, ww + 6, 8);
-        ctx.fill();
-        const g = ctx.createLinearGradient(x - wh / 2, 0, x + wh / 2, 0);
-        g.addColorStop(0, u < 0.5 ? '#0d1119' : '#2b3446');
-        g.addColorStop(1, u < 0.5 ? '#2b3446' : '#0d1119');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.roundRect(x - wh / 2, y - ww / 2, wh, ww, 6);
-        ctx.fill();
-        ectx.fillStyle = '#ffd9a0';
-        ectx.beginPath();
-        ectx.roundRect((x - wh / 2 + 2) / 2, (y - ww / 2 + 2) / 2, (wh - 4) / 2, (ww - 4) / 2, 2);
-        ectx.fill();
-      }
-    }
-    // wordmark and registration, both sides
-    const mark = (u: number, rot: number) => {
-      ctx.save();
-      ctx.translate(W * u, yOf(-17.6));
-      ctx.rotate(rot);
-      ctx.scale(-1, -1);
-      ctx.fillStyle = BRAND_INK;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = `800 132px ${BRAND_FONT}`;
-      ctx.fillText('Aunliner', 0, 0);
-      ctx.restore();
-      ctx.save();
-      ctx.translate(W * (u < 0.5 ? 0.215 : 0.785), yOf(17.2));
-      ctx.rotate(rot);
-      ctx.scale(-1, -1);
-      ctx.fillStyle = BRAND_INK;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = `600 40px ${BRAND_FONT}`;
-      ctx.fillText('A6-AUN', 0, 0);
-      ctx.restore();
-    };
-    mark(0.345, -Math.PI / 2);
-    mark(0.655, Math.PI / 2);
   };
   draw();
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 16;
-  const glow = new THREE.CanvasTexture(e);
-  glow.colorSpace = THREE.SRGBColorSpace;
-  glow.anisotropy = 8;
-  whenBrandFontReady(draw, map);
-  return { map, glow };
+  return map;
+}
+
+/** Lettering for the fuselage at close-up sharpness, on its own patch of skin. */
+function letterTexture(text: string, weight: number, stretch: number, W: number, H: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  const draw = () => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = BRAND_INK;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${weight} ${Math.round(H * 0.86)}px ${BRAND_FONT}`;
+    ctx.translate(W / 2, H * 0.54);
+    ctx.scale(stretch, 1);
+    ctx.fillText(text, 0, 0, (W * 0.98) / stretch);
+  };
+  draw();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 16;
+  whenBrandFontReady(draw, t);
+  return t;
+}
+
+/** A passenger door drawn flat: seal line, scuff plate, handle, vent and porthole. */
+function doorTexture(): THREE.CanvasTexture {
+  const W = 512;
+  const H = 960;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  const box = (x: number, y: number, w: number, h: number, r: number) => {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  };
+  // warning outline, then the shadowed gap around the door
+  ctx.strokeStyle = 'rgba(120,126,136,0.8)';
+  ctx.lineWidth = 9;
+  box(16, 16, W - 32, H - 32, 78);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(24,28,36,0.9)';
+  ctx.lineWidth = 5;
+  box(40, 40, W - 80, H - 80, 62);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+  ctx.lineWidth = 2;
+  box(45, 45, W - 90, H - 90, 58);
+  ctx.stroke();
+  const sill = ctx.createLinearGradient(0, H - 118, 0, H - 48);
+  sill.addColorStop(0, '#aeb3ba');
+  sill.addColorStop(1, '#868c95');
+  ctx.fillStyle = sill;
+  box(70, H - 112, W - 140, 58, 8);
+  ctx.fill();
+  // porthole
+  ctx.fillStyle = '#c6cad0';
+  box(W / 2 - 52, 232, 104, 142, 48);
+  ctx.fill();
+  ctx.fillStyle = '#10151f';
+  box(W / 2 - 38, 246, 76, 114, 36);
+  ctx.fill();
+  // handle in its recess, vent flap, hinge covers
+  ctx.fillStyle = '#5f656e';
+  box(W / 2 - 92, 512, 184, 54, 14);
+  ctx.fill();
+  ctx.fillStyle = '#dfe2e6';
+  box(W / 2 - 78, 530, 156, 18, 8);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(40,46,56,0.6)';
+  ctx.lineWidth = 3;
+  box(W / 2 - 60, 110, 120, 62, 10);
+  ctx.stroke();
+  for (const y of [300, 640]) {
+    ctx.fillStyle = 'rgba(150,156,165,0.9)';
+    box(52, y, 26, 88, 8);
+    ctx.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 16;
+  return t;
+}
+
+/** Gaps round the slats, flaps, ailerons, elevators and rudder, laid over the flying surfaces by their own coordinates. */
+function hingeTexture(): THREE.CanvasTexture {
+  const S = 2048;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, S, S);
+  // where a chordwise position falls on the loop that runs trailing edge, top, leading edge, underside
+  const u = (chord: number, top: boolean) => {
+    const k = Math.acos(2 * chord - 1) / Math.PI / 2;
+    return (top ? k : 1 - k) * S;
+  };
+  const gap = (x0: number, y0: number, x1: number, y1: number, w = 5) => {
+    ctx.strokeStyle = 'rgba(30,34,42,0.62)';
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  };
+  const breaks = [0.09, 0.3, 0.44, 0.6, 0.76];
+  for (const top of [true, false]) {
+    const hinge = u(0.73, top);
+    const spoiler = u(0.62, top);
+    const slat = u(0.11, top);
+    gap(hinge, S * 0.03, hinge, S * 0.8);
+    gap(slat, S * 0.03, slat, S * 0.8, 4);
+    if (top) gap(spoiler, S * 0.12, spoiler, S * 0.6, 3);
+    for (const b of breaks) {
+      gap(hinge, b * S, top ? 0 : S, b * S, 4);
+      gap(slat, b * S, u(0.004, top), b * S, 3);
+      if (top && b > 0.1 && b < 0.62) gap(spoiler, b * S, hinge, b * S, 3);
+    }
+    // grime drawn back from the hinge line
+    const g = ctx.createLinearGradient(hinge, 0, top ? 0 : S, 0);
+    g.addColorStop(0, 'rgba(70,72,78,0.16)');
+    g.addColorStop(1, 'rgba(70,72,78,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(Math.min(hinge, top ? 0 : S), 0, Math.abs(hinge - (top ? 0 : S)), S * 0.8);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.flipY = false;
+  t.anisotropy = 16;
+  return t;
+}
+
+/** Fan spinner: black with the white comma that shows ground crew the engine is turning. */
+function spinnerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#15171b';
+  ctx.fillRect(0, 0, 1024, 256);
+  ctx.strokeStyle = '#f4f4f2';
+  ctx.lineCap = 'round';
+  for (let i = 0; i <= 80; i++) {
+    const k = i / 80;
+    ctx.lineWidth = 10 + 40 * Math.sin(k * Math.PI);
+    const x = k * 560;
+    for (const o of [0, 1024]) {
+      ctx.beginPath();
+      ctx.moveTo(x + o - 4, 200 - k * 130);
+      ctx.lineTo(x + o + 4, 199 - k * 130);
+      ctx.stroke();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** A patch that lies on the fuselage: centre station z, arc centre u (0..1 round from the keel), size along and around in metres. */
+function decal(z: number, u: number, along: number, around: number, lift: number, nz: number, nu: number): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const right = u < 0.5; // +x side
+  const du = around / (2 * Math.PI * FUSE_R);
+  for (let j = 0; j <= nu; j++) {
+    for (let i = 0; i <= nz; i++) {
+      const s = i / nz;
+      const t = j / nu;
+      // read from outside, text runs toward the nose on the right side and toward the tail on the left
+      const zz = z + (right ? 0.5 - s : s - 0.5) * along;
+      const theta = (u + (right ? 1 : -1) * (t - 0.5) * du) * Math.PI * 2;
+      const n = skinNormal(zz, theta);
+      const p = skin(zz, theta).addScaledVector(n, lift);
+      pos.push(p.x, p.y, p.z);
+      nor.push(n.x, n.y, n.z);
+      uv.push(s, t);
+    }
+  }
+  for (let j = 0; j < nu; j++) for (let i = 0; i < nz; i++) {
+    const a = j * (nz + 1) + i;
+    idx.push(a, a + 1, a + nz + 1, a + 1, a + nz + 2, a + nz + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+const DOORS = [-26.3, -9.3, 8.7, 20.6];
+
+/** Cabin windows as real panes: a bright rim, dark glass set inside it that reflects the sky, and light behind it at night. */
+function CabinWindows({ glass, rim }: { glass: THREE.Material; rim: THREE.Material }) {
+  const a = useRef<THREE.InstancedMesh>(null);
+  const b = useRef<THREE.InstancedMesh>(null);
+  const spots = useMemo(() => {
+    const out: [number, number][] = [];
+    for (let z = -27.2; z < 21.6; z += 0.547) if (!DOORS.some((d) => Math.abs(z - d) < 0.95)) out.push([z, 0.2715], [z, 0.7285]);
+    return out;
+  }, []);
+  const geo = useMemo(() => {
+    const oval = (w: number, h: number, r: number) => {
+      const s = new THREE.Shape();
+      s.moveTo(-w / 2 + r, -h / 2);
+      s.lineTo(w / 2 - r, -h / 2);
+      s.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
+      s.lineTo(w / 2, h / 2 - r);
+      s.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2);
+      s.lineTo(-w / 2 + r, h / 2);
+      s.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r);
+      s.lineTo(-w / 2, -h / 2 + r);
+      s.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
+      return s;
+    };
+    const frame = oval(0.315, 0.43, 0.14);
+    frame.holes.push(oval(0.236, 0.346, 0.105));
+    const g = new THREE.ExtrudeGeometry(frame, { depth: 0.002, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.008, bevelOffset: -0.008, bevelSegments: 2, curveSegments: 7 });
+    return { rim: g, pane: new THREE.ShapeGeometry(oval(0.25, 0.36, 0.11), 7) };
+  }, []);
+  useLayoutEffect(() => {
+    const m = new THREE.Matrix4();
+    const y = new THREE.Vector3();
+    const zAxis = new THREE.Vector3(0, 0, 1);
+    spots.forEach(([z, u], i) => {
+      const n = skinNormal(z, u * Math.PI * 2);
+      const x = zAxis.clone().multiplyScalar(u < 0.5 ? -1 : 1);
+      y.crossVectors(n, x);
+      const p = skin(z, u * Math.PI * 2);
+      m.makeBasis(x, y, n).setPosition(p.clone().addScaledVector(n, 0.001));
+      a.current?.setMatrixAt(i, m);
+      m.setPosition(p.addScaledVector(n, 0.0045));
+      b.current?.setMatrixAt(i, m);
+    });
+    for (const r of [a.current, b.current]) if (r) r.instanceMatrix.needsUpdate = true;
+  }, [spots]);
+  return (
+    <>
+      <instancedMesh ref={a} args={[geo.rim, rim, spots.length]} frustumCulled={false} raycast={() => null} />
+      <instancedMesh ref={b} args={[geo.pane, glass, spots.length]} frustumCulled={false} raycast={() => null} />
+    </>
+  );
+}
+
+/** The small things that stand off a real fuselage: aerials, satellite dome, air-data probes, wipers. */
+function fittings(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const crown = (z: number) => skin(z, Math.PI).y;
+  const keel = (z: number) => skin(z, 0).y;
+  const blade = (z: number, y: number, up: 1 | -1, h: number, c: number) => {
+    const s = new THREE.Shape();
+    s.moveTo(-c / 2, -0.05);
+    s.lineTo(c / 2, -0.05);
+    s.lineTo(c * 0.5, h * 0.98);
+    s.lineTo(c * 0.12, h);
+    s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.01, bevelSegments: 2 });
+    g.translate(0, 0, -0.01);
+    g.rotateY(-Math.PI / 2);
+    if (up < 0) g.rotateZ(Math.PI);
+    g.translate(0, y, z);
+    parts.push(g);
+  };
+  blade(-23, crown(-23), 1, 0.42, 0.42);
+  blade(3.5, crown(3.5), 1, 0.42, 0.42);
+  blade(-20.5, keel(-20.5), -1, 0.38, 0.4);
+  blade(13, keel(13), -1, 0.38, 0.4);
+  const dome = new THREE.SphereGeometry(1, 40, 20);
+  dome.scale(0.62, 0.36, 2.5);
+  dome.translate(0, crown(-2) - 0.06, -2);
+  parts.push(dome);
+  for (const side of [1, -1]) {
+    // pitot probes below the side windows
+    for (const [z, th] of [[-33.6, 0.34], [-33.2, 0.31]] as const) {
+      const theta = (side > 0 ? th : 1 - th) * Math.PI * 2 * 0.72 + (side > 0 ? 0 : Math.PI * 2 * 0.28);
+      const n = skinNormal(z, theta);
+      const p = skin(z, theta);
+      const mast = new THREE.BoxGeometry(0.014, 0.12, 0.05);
+      mast.translate(0, 0.05, 0);
+      const tube = new THREE.CylinderGeometry(0.012, 0.014, 0.26, 10);
+      tube.rotateX(Math.PI / 2);
+      tube.translate(0, 0.11, -0.09);
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+      for (const g of [mast, tube]) {
+        g.applyQuaternion(q);
+        g.translate(p.x, p.y, p.z);
+        parts.push(g);
+      }
+    }
+  }
+  return merged(parts);
 }
 
 /* ------------------------------------------------------------------ lifting surfaces */
@@ -434,7 +654,7 @@ interface Rib {
 
 /** Skin a row of ribs into one smooth surface. Vertex colours mark the polished leading edge. */
 function loft(ribs: Rib[], paint: string, edge: string): THREE.BufferGeometry {
-  const N = 20;
+  const N = 40;
   const pos: number[] = [];
   const col: number[] = [];
   const uv: number[] = [];
@@ -540,7 +760,7 @@ function finGeometry(): THREE.BufferGeometry {
 
 function spun(points: [number, number][], smooth = 48): THREE.BufferGeometry {
   const curve = new THREE.SplineCurve(points.map(([r, z]) => new THREE.Vector2(r, z)));
-  const g = new THREE.LatheGeometry(curve.getPoints(smooth), 64);
+  const g = new THREE.LatheGeometry(curve.getPoints(smooth), 128);
   g.rotateX(Math.PI / 2);
   g.computeVertexNormals();
   return g;
@@ -548,7 +768,7 @@ function spun(points: [number, number][], smooth = 48): THREE.BufferGeometry {
 
 function bladeGeometry(): THREE.BufferGeometry {
   // one wide-chord fan blade, root at r = 0.42, tip at r = 1.5, twisted along its length
-  const g = new THREE.PlaneGeometry(0.46, 1.08, 4, 10);
+  const g = new THREE.PlaneGeometry(0.46, 1.08, 8, 20);
   const pos = g.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const r = pos.getY(i) + 0.54; // 0 at root
@@ -562,7 +782,7 @@ function bladeGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-function Engine({ x, paint, metal, dark }: { x: number; paint: THREE.Material; metal: THREE.Material; dark: THREE.Material }) {
+function Engine({ x, paint, metal, dark, hot, spin }: { x: number; paint: THREE.Material; metal: THREE.Material; dark: THREE.Material; hot: THREE.Material; spin: THREE.Material }) {
   const fan = useRef<THREE.Group>(null);
   const blades = useRef<THREE.InstancedMesh>(null);
   const geo = useMemo(
@@ -611,17 +831,17 @@ function Engine({ x, paint, metal, dark }: { x: number; paint: THREE.Material; m
     <group position={[x, wingY(local) - 2.42, wingLE(local) - 2.05]}>
       <mesh geometry={geo.cowl} material={paint} castShadow receiveShadow />
       <mesh geometry={geo.lip} material={metal} scale={1.004} />
-      <mesh geometry={geo.core} material={metal} castShadow />
-      <mesh geometry={geo.plug} material={metal} />
+      <mesh geometry={geo.core} material={hot} castShadow />
+      <mesh geometry={geo.plug} material={hot} />
       <mesh geometry={geo.pylon} material={paint} castShadow />
       <mesh position={[0, 0, -2.2]} material={dark}>
-        <circleGeometry args={[1.5, 48]} />
+        <circleGeometry args={[1.5, 96]} />
       </mesh>
       <group ref={fan} position={[0, 0, -2.86]}>
         <instancedMesh ref={blades} args={[geo.blade, undefined, N]} frustumCulled={false}>
-          <meshStandardMaterial color="#3a3f48" roughness={0.3} metalness={0.9} side={THREE.DoubleSide} />
+          <meshStandardMaterial color="#9aa1ab" roughness={0.34} metalness={0.85} side={THREE.DoubleSide} />
         </instancedMesh>
-        <mesh geometry={geo.spinner} position={[0, 0, 2.86]} material={metal} />
+        <mesh geometry={geo.spinner} position={[0, 0, 2.86]} material={spin} />
       </group>
     </group>
   );
@@ -632,7 +852,7 @@ function Light({ position, color, blink = 0 }: { position: [number, number, numb
   const base = useMemo(() => new THREE.Color(color), [color]);
   useFrame(({ clock }) => {
     const glow = 0.6 + SKY_PRESETS[useView.getState().sky].glow * 5;
-    const on = blink ? ((clock.elapsedTime + blink) % 1.4 < 0.08 ? 1 : 0.04) : 1;
+    const on = blink ? ((clock.elapsedTime + blink) % 1.4 < 0.08 ? 1 : 0.22) : 1;
     mat.color.copy(base).multiplyScalar(glow * on);
   });
   return (
@@ -651,7 +871,7 @@ function Canoes({ side, material }: { side: 1 | -1; material: THREE.Material }) 
         const drop = 0.26 - i * 0.03;
         return (
           <mesh key={x} position={[side * x, wingY(x) - drop, wingLE(x) + wingChord(x) - len * 0.5]} scale={[0.26 - i * 0.025, 0.34 - i * 0.035, len]} material={material} castShadow>
-            <sphereGeometry args={[1, 20, 14]} />
+            <sphereGeometry args={[1, 40, 24]} />
           </mesh>
         );
       })}
@@ -669,39 +889,45 @@ export function Aircraft({ bodyRef }: { bodyRef?: React.Ref<THREE.Group> }) {
       stabR: stabiliserGeometry(1),
       stabL: stabiliserGeometry(-1),
       fin: finGeometry(),
+      word: merged([0.342, 0.658].map((u) => decal(-17.6, u, 12.1, 1.89, 0.006, 24, 10)), true),
+      reg: merged([0.215, 0.785].map((u) => decal(17.2, u, 2.1, 0.44, 0.006, 6, 3)), true),
+      door: merged(DOORS.flatMap((z) => [0.262, 0.738].map((u) => decal(z, u, 1.12, 2.1, 0.005, 4, 12))), true),
+      fittings: fittings(),
       glass: merged(PANES.flatMap((p) => [panePatch(p, 1, 0.02), panePatch(p, -1, 0.02)])),
       surround: merged(PANES.flatMap((p) => [panePatch(p, 1, 0.008, 0.16), panePatch(p, -1, 0.008, 0.16)])),
     }),
     [],
   );
-  const tex = useMemo(() => liveryTextures(), []);
-
-  const mats = useMemo(
-    () => ({
-      body: new THREE.MeshPhysicalMaterial({
-        map: tex.map,
-        emissiveMap: tex.glow,
-        emissive: new THREE.Color('#ffffff'),
-        emissiveIntensity: 0,
-        roughness: 0.26,
-        metalness: 0.04,
-        clearcoat: 1,
-        clearcoatRoughness: 0.05,
-      }),
-      paint: new THREE.MeshPhysicalMaterial({ color: '#f3f3f1', roughness: 0.28, metalness: 0.04, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide }),
-      wing: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.18, side: THREE.DoubleSide }),
-      fin: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide }),
-      metal: new THREE.MeshStandardMaterial({ color: '#b9bec6', roughness: 0.16, metalness: 1, side: THREE.DoubleSide }),
+  const mats = useMemo(() => {
+    const paintwork = { roughness: 0.34, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.045 };
+    const hinge = hingeTexture();
+    /** riveted skin projected on to the wings, tail and pods */
+    const riveted = <T extends THREE.MeshStandardMaterial>(m: T, normal: number) => surface(m, { detail: 'skin-d', size: 2.4, normal, tone: 0.22, rough: 0.5, smudge: 0.5 });
+    const sticker = (map: THREE.Texture) =>
+      new THREE.MeshPhysicalMaterial({ ...paintwork, map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    return {
+      body: surface(new THREE.MeshPhysicalMaterial({ ...paintwork, map: liveryTexture() }), { detail: 'skin-d', size: 1, wrap: [8, 30], normal: 1, tone: 0.3, rough: 0.5, smudge: 0.5 }),
+      paint: riveted(new THREE.MeshPhysicalMaterial({ ...paintwork, color: '#f3f3f1', side: THREE.DoubleSide }), 0.5),
+      wing: riveted(new THREE.MeshPhysicalMaterial({ vertexColors: true, map: hinge, roughness: 0.42, metalness: 0.25, clearcoat: 0.5, clearcoatRoughness: 0.22, side: THREE.DoubleSide }), 0.7),
+      fin: riveted(new THREE.MeshPhysicalMaterial({ ...paintwork, vertexColors: true, map: hinge, side: THREE.DoubleSide }), 0.6),
+      metal: surface(new THREE.MeshStandardMaterial({ color: '#c3c7cd', roughness: 0.2, metalness: 1, side: THREE.DoubleSide }), { detail: 'brushed-d', size: 0.7, normal: 0.12, tone: 0.06, rough: 0.5, smudge: 0.7 }),
+      hot: surface(new THREE.MeshStandardMaterial({ color: '#8f8579', roughness: 0.36, metalness: 1, side: THREE.DoubleSide }), { detail: 'brushed-d', size: 0.5, normal: 0.2, tone: 0.12, rough: 0.6, smudge: 1 }),
+      fitting: new THREE.MeshPhysicalMaterial({ ...paintwork, color: '#eceded' }),
       dark: new THREE.MeshStandardMaterial({ color: '#07090c', roughness: 0.7, side: THREE.DoubleSide }),
-      glass: new THREE.MeshPhysicalMaterial({ color: '#0a0e14', roughness: 0.04, metalness: 0.6, clearcoat: 1, clearcoatRoughness: 0.02, side: THREE.DoubleSide, envMapIntensity: 1.6 }),
+      glass: new THREE.MeshPhysicalMaterial({ color: '#0a0e14', roughness: 0.03, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.02, side: THREE.DoubleSide, envMapIntensity: 1.5 }),
       surround: new THREE.MeshStandardMaterial({ color: '#1a1d22', roughness: 0.55, side: THREE.DoubleSide }),
-    }),
-    [tex],
-  );
+      pane: new THREE.MeshPhysicalMaterial({ color: '#0b0f17', roughness: 0.05, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.02, emissive: '#ffd19a', emissiveIntensity: 0, envMapIntensity: 1.3 }),
+      rim: new THREE.MeshPhysicalMaterial({ color: '#d9dce1', roughness: 0.3, metalness: 0.4, clearcoat: 0.6 }),
+      spin: new THREE.MeshPhysicalMaterial({ map: spinnerTexture(), roughness: 0.32, clearcoat: 0.8, side: THREE.DoubleSide }),
+      word: sticker(letterTexture('Aunliner', 800, 1.12, 4096, 640)),
+      reg: sticker(letterTexture('A6-AUN', 650, 1, 768, 160)),
+      door: sticker(doorTexture()),
+    };
+  }, []);
 
   useFrame((_, dt) => {
     const glow = SKY_PRESETS[useView.getState().sky].glow;
-    mats.body.emissiveIntensity += (glow * 1.6 - mats.body.emissiveIntensity) * (1 - Math.exp(-dt * 2));
+    mats.pane.emissiveIntensity += (Math.max(0, glow - 0.12) * 1.6 - mats.pane.emissiveIntensity) * (1 - Math.exp(-dt * 2));
   });
 
   const tipY = wingY(SEMI);
@@ -709,6 +935,11 @@ export function Aircraft({ bodyRef }: { bodyRef?: React.Ref<THREE.Group> }) {
     <group>
       <group ref={bodyRef}>
         <mesh geometry={geo.fuselage} material={mats.body} castShadow receiveShadow />
+        <CabinWindows glass={mats.pane} rim={mats.rim} />
+        <mesh geometry={geo.door} material={mats.door} renderOrder={1} receiveShadow />
+        <mesh geometry={geo.word} material={mats.word} renderOrder={1} receiveShadow />
+        <mesh geometry={geo.reg} material={mats.reg} renderOrder={1} receiveShadow />
+        <mesh geometry={geo.fittings} material={mats.fitting} castShadow />
         <mesh geometry={geo.surround} material={mats.surround} />
         <mesh geometry={geo.glass} material={mats.glass} />
         <mesh geometry={geo.fin} material={mats.fin} castShadow />
@@ -716,7 +947,7 @@ export function Aircraft({ bodyRef }: { bodyRef?: React.Ref<THREE.Group> }) {
         <mesh geometry={geo.stabL} material={mats.wing} castShadow />
         {/* wing-to-body fairing */}
         <mesh position={[0, -1.72, -1.6]} scale={[3.42, 1.86, 10.2]} material={mats.paint} castShadow receiveShadow>
-          <sphereGeometry args={[1, 48, 28]} />
+          <sphereGeometry args={[1, 96, 56]} />
         </mesh>
         <Light position={[0, 3.2, -8]} color="#ff2a1a" blink={0.5} />
         <Light position={[0, -3.5, 2]} color="#ff2a1a" blink={1.1} />
@@ -731,8 +962,8 @@ export function Aircraft({ bodyRef }: { bodyRef?: React.Ref<THREE.Group> }) {
           <Light position={[s * (SEMI + 0.9), tipY + 1.1, wingLE(SEMI) + 2.6]} color="#ffffff" blink={s === 1 ? 0.3 : 0.32} />
         </group>
       ))}
-      <Engine x={KINK} paint={mats.paint} metal={mats.metal} dark={mats.dark} />
-      <Engine x={-KINK} paint={mats.paint} metal={mats.metal} dark={mats.dark} />
+      <Engine x={KINK} paint={mats.paint} metal={mats.metal} dark={mats.dark} hot={mats.hot} spin={mats.spin} />
+      <Engine x={-KINK} paint={mats.paint} metal={mats.metal} dark={mats.dark} hot={mats.hot} spin={mats.spin} />
     </group>
   );
 }

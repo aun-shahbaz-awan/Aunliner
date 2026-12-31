@@ -38,9 +38,10 @@ import {
   windowRevealGeometry,
   windowZs,
 } from './cabinGeometry';
-import { mirrorX, pillow, smooth } from './geoKit';
-import { LAMP_POS, ROW_LEAN, rowBackZ, seatGeometry } from './seatGeometry';
-import { cabinPanorama, carpetMaps, fabricMap, glowRamp, leatherBump, quiltMaps, screenTexture, signTexture, slatMap, weaveBump, woodMap } from './textures';
+import { mirrorX } from './geoKit';
+import { LAMP_POS, ROW_LEAN, comfortKit, rowBackZ, seatGeometry } from './seatGeometry';
+import { surface, tex } from './surfaces';
+import { cabinPanorama, glowRamp, screenTexture, signTexture, slatMap } from './textures';
 import { rand01 } from '@/lib/rng';
 
 const L = CABIN.length;
@@ -65,29 +66,47 @@ function useCabinEnv(): THREE.Texture {
 
 function useShellMaterials(env: THREE.Texture) {
   return useMemo(() => {
-    const carpet = carpetMaps();
-    const wood = woodMap([1, 1]);
     const std = (p: THREE.MeshStandardMaterialParameters, k = 0.55) => new THREE.MeshStandardMaterial({ envMap: env, envMapIntensity: k, ...p });
+    /** moulded cabin plastic: fine grain, slightly uneven gloss */
+    const moulded = <T extends THREE.MeshStandardMaterial>(m: T, normal = 0.3, smudge = 0.22) =>
+      surface(m, { detail: 'plastic-d', size: 0.085, normal, tone: 0.035, rough: 0.2, smudge });
+    const cloth = <T extends THREE.MeshStandardMaterial>(m: T, size = 0.2) => surface(m, { detail: 'linen-d', size, normal: 0.9, tone: 0.4, rough: 0.1, smudge: 0 });
+    const carpet = tex('carpet').clone();
+    const pile = tex('carpet-n').clone();
+    for (const t of [carpet, pile]) t.repeat.set((CABIN.floorHalf * 2 + 0.16) / 0.72, L / 0.72);
     return {
-      wall: std({ color: '#ece8e1', roughness: 0.74 }),
-      wash: std({ color: '#ece8e1', roughness: 0.74, emissiveMap: glowRamp('wash'), emissive: '#000000' }),
-      dado: std({ color: '#cdc8bf', roughness: 0.86 }),
+      wall: moulded(std({ color: '#ece8e1', roughness: 0.62 })),
+      wash: moulded(std({ color: '#ece8e1', roughness: 0.62, emissiveMap: glowRamp('wash'), emissive: '#000000' })),
+      dado: cloth(std({ color: '#b9b4ac', roughness: 0.95 }, 0.45)),
       grille: std({ map: slatMap(), roughness: 0.7 }, 0.3),
-      reveal: std({ color: '#f3f0eb', roughness: 0.46 }, 0.7),
+      reveal: moulded(std({ color: '#f3f0eb', roughness: 0.42 }, 0.75), 0.22),
       glass: new THREE.MeshPhysicalMaterial({ color: '#eaf2f8', roughness: 0.04, transparent: true, opacity: 0.1, envMap: env, envMapIntensity: 1.1, depthWrite: false }),
-      shade: std({ color: '#e2dfd8', roughness: 0.9, side: THREE.DoubleSide }),
-      binBody: std({ color: '#e4e1db', roughness: 0.8, emissive: '#4a4742' }, 0.3),
-      bin: new THREE.MeshPhysicalMaterial({ color: '#f3f1ed', vertexColors: true, roughness: 0.34, clearcoat: 0.55, clearcoatRoughness: 0.22, envMap: env, envMapIntensity: 0.75, side: THREE.DoubleSide }),
-      rail: std({ color: '#ebe8e3', roughness: 0.5, emissive: '#4a4742' }, 0.7),
-      psu: std({ vertexColors: true, roughness: 0.58, emissive: '#3a3834' }),
+      shade: moulded(std({ color: '#e2dfd8', roughness: 0.7, side: THREE.DoubleSide })),
+      binBody: moulded(std({ color: '#e4e1db', roughness: 0.75, emissive: '#4a4742' }, 0.4)),
+      bin: moulded(
+        new THREE.MeshPhysicalMaterial({ color: '#f3f1ed', vertexColors: true, roughness: 0.4, clearcoat: 0.45, clearcoatRoughness: 0.2, envMap: env, envMapIntensity: 0.8, side: THREE.DoubleSide }),
+        0.16,
+        0.3,
+      ),
+      rail: moulded(std({ color: '#ebe8e3', roughness: 0.46, emissive: '#4a4742' }, 0.7)),
+      psu: moulded(std({ vertexColors: true, roughness: 0.52, emissive: '#3a3834' })),
       lens: new THREE.MeshBasicMaterial({ toneMapped: false }),
-      seam: std({ color: '#a19d96', roughness: 0.9 }, 0.2),
-      ceiling: std({ color: '#f5f2ed', roughness: 0.86, emissiveMap: glowRamp('cove'), emissive: '#000000' }, 0.4),
-      floor: std({ map: carpet.map, bumpMap: carpet.bump, bumpScale: 0.6, roughness: 0.96 }, 0.15),
-      wood: new THREE.MeshPhysicalMaterial({ map: wood, roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.4, specularIntensity: 0.5, envMap: env, envMapIntensity: 0.7 }),
-      panel: std({ color: '#ddd8ce', roughness: 0.68 }),
-      metal: std({ color: '#b9b4aa', roughness: 0.26, metalness: 0.9 }, 1),
-      curtain: new THREE.MeshPhysicalMaterial({ color: '#3a3f47', roughness: 0.95, sheen: 1, sheenRoughness: 0.6, sheenColor: new THREE.Color('#8a8f99'), side: THREE.DoubleSide }),
+      seam: std({ color: '#a09c95', roughness: 0.9 }, 0.4),
+      ceiling: moulded(std({ color: '#f5f2ed', roughness: 0.8, emissiveMap: glowRamp('cove'), emissive: '#000000' }, 0.5)),
+      floor: std({ map: carpet, normalMap: pile, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 1 }, 0.55),
+      wood: surface(new THREE.MeshPhysicalMaterial({ roughness: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.42, specularIntensity: 0.5, envMap: env, envMapIntensity: 0.8 }), {
+        detail: 'walnut-d',
+        size: 0.5,
+        normal: 0.35,
+        tone: 0,
+        rough: 0.5,
+        smudge: 0.3,
+        veneer: 'walnut',
+        veneerSize: 1.15,
+      }),
+      panel: moulded(std({ color: '#ddd8ce', roughness: 0.6 })),
+      metal: surface(std({ color: '#c4bfb5', roughness: 0.3, metalness: 1 }, 1.1), { detail: 'brushed-d', size: 0.12, normal: 0.25, tone: 0.08, rough: 0.5, smudge: 0.4 }),
+      curtain: cloth(new THREE.MeshPhysicalMaterial({ color: '#4b515c', roughness: 0.95, sheen: 1, sheenRoughness: 0.5, sheenColor: new THREE.Color('#9aa0ab'), side: THREE.DoubleSide, envMap: env, envMapIntensity: 0.5 }), 0.16),
       strip: new THREE.MeshBasicMaterial({ toneMapped: false }),
       path: new THREE.MeshBasicMaterial({ toneMapped: false }),
     };
@@ -407,91 +426,169 @@ function matchesFilter(seat: Seat, f: SeatFilter): boolean {
 function useSeatMaterials(cls: CabinClass, env: THREE.Texture) {
   return useMemo(() => {
     const leather = cls === 'first' || cls === 'business';
-    const quilt = leather ? quiltMaps() : null;
-    const soft = new THREE.MeshPhysicalMaterial({
-      vertexColors: true,
-      map: quilt ? quilt.map : fabricMap(),
-      roughness: leather ? 0.46 : 0.9,
-      bumpMap: quilt ? quilt.bump : weaveBump([30, 30]),
-      bumpScale: leather ? 1.6 : 0.9,
-      sheen: leather ? 0.25 : 0.6,
-      sheenRoughness: leather ? 0.5 : 0.7,
-      sheenColor: new THREE.Color(leather ? '#fff2e0' : '#aeb4be'),
-      clearcoat: leather ? 0.3 : 0,
-      clearcoatRoughness: 0.45,
-      envMap: env,
-      envMapIntensity: leather ? 0.7 : 0.35,
+    const soft = leather
+      ? surface(
+          new THREE.MeshPhysicalMaterial({
+            vertexColors: true,
+            map: tex('quilt', 0.3),
+            color: new THREE.Color(1.12, 1.12, 1.12),
+            normalMap: tex('quilt-n', 0.3),
+            normalScale: new THREE.Vector2(0.9, 0.9),
+            roughness: 0.5,
+            sheen: 0.2,
+            sheenRoughness: 0.5,
+            sheenColor: new THREE.Color('#fff2e0'),
+            envMap: env,
+            envMapIntensity: 0.95,
+          }),
+          { detail: 'leather-d', size: 0.17, normal: 0.75, tone: 0.16, rough: 0.35, smudge: 0.3 },
+        )
+      : surface(
+          new THREE.MeshPhysicalMaterial({
+            vertexColors: true,
+            map: tex('seat', 0.12),
+            // the pattern map is mid-grey, so the class colour is lifted to match
+            color: new THREE.Color(2.5, 2.5, 2.5),
+            roughness: 0.95,
+            sheen: 0.7,
+            sheenRoughness: 0.55,
+            sheenColor: new THREE.Color('#8f9db8'),
+            envMap: env,
+            envMapIntensity: 0.9,
+          }),
+          { detail: 'cloth-d', size: 0.13, normal: 1.1, tone: 0.5, rough: 0.05, smudge: 0 },
+        );
+    const hard = surface(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.48, envMap: env, envMapIntensity: 0.95, clearcoat: 0.12, clearcoatRoughness: 0.35 }), {
+      detail: 'plastic-d',
+      size: 0.06,
+      normal: 0.38,
+      tone: 0.06,
+      rough: 0.25,
+      smudge: 0.3,
     });
-    const hard = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.1, envMap: env, envMapIntensity: 0.6 });
-    const trim = new THREE.MeshPhysicalMaterial({
-      vertexColors: true,
-      map: woodMap([1.4, 1.4]),
-      roughness: 0.3,
-      clearcoat: 1,
-      clearcoatRoughness: 0.12,
-      envMap: env,
-      envMapIntensity: 0.9,
-    });
+    const trim = leather
+      ? surface(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.07, envMap: env, envMapIntensity: 1 }), {
+          detail: 'walnut-d',
+          size: 0.4,
+          normal: 0.25,
+          tone: 0,
+          rough: 0.4,
+          smudge: 0.2,
+          veneer: 'walnut',
+          veneerSize: 0.8,
+          grain: 'z',
+        })
+      : surface(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.95, sheen: 0.4, sheenColor: new THREE.Color('#ffffff'), envMap: env, envMapIntensity: 0.7 }), {
+          detail: 'linen-d',
+          size: 0.12,
+          normal: 1,
+          tone: 0.35,
+          rough: 0,
+          smudge: 0,
+        });
     return { soft, hard, trim };
   }, [cls, env]);
 }
 
+/** Seats nearer than this are drawn in full detail. Distances are scaled by the zoom, so the cut-away counts too. */
+const NEAR = 3.2;
+const PARTS = ['soft', 'hard', 'trim'] as const;
+
 function SeatLayer({ cls, mirrored, occupied, pickable, env }: { cls: CabinClass; mirrored: boolean; occupied: Set<string>; pickable: boolean; env: THREE.Texture }) {
-  const softRef = useRef<THREE.InstancedMesh>(null);
-  const hardRef = useRef<THREE.InstancedMesh>(null);
-  const trimRef = useRef<THREE.InstancedMesh>(null);
   const seats = useMemo(() => SEATS_BY_CLASS[cls].filter((s) => podMirrored(s) === mirrored), [cls, mirrored]);
-  const geo = useMemo(() => {
-    const g = seatGeometry(cls);
-    return mirrored ? { soft: mirrorX(g.soft), hard: mirrorX(g.hard), trim: g.trim && mirrorX(g.trim) } : g;
-  }, [cls, mirrored]);
   const mat = useSeatMaterials(cls, env);
+  // two versions of each model; every frame decides which seats are close enough for the detailed one
+  const levels = useMemo(
+    () =>
+      [true, false].map((near) => {
+        const g = seatGeometry(cls, near);
+        const mesh = Object.fromEntries(
+          PARTS.filter((k) => g[k]).map((k) => {
+            const m = new THREE.InstancedMesh(mirrored ? mirrorX(g[k]!) : g[k]!, mat[k], seats.length);
+            m.castShadow = m.receiveShadow = true;
+            m.frustumCulled = false;
+            m.count = 0;
+            m.userData.near = near;
+            if (k === 'soft') m.setColorAt(0, new THREE.Color('#ffffff')); // so the shader is built with seat colours from the start
+            return [k, m];
+          }),
+        ) as unknown as Record<(typeof PARTS)[number], THREE.InstancedMesh>;
+        return { near, mesh, list: [] as Seat[] };
+      }),
+    [cls, mirrored, mat, seats],
+  );
   const passengers = useBooking((s) => s.passengers);
   const assignSeat = useBooking((s) => s.assignSeat);
   const hoverId = useView((s) => s.hoverId);
   const filter = useView((s) => s.filter);
   const setHover = useView((s) => s.setHover);
   const lastClick = useRef({ id: '', t: 0 });
+  const colour = useRef<(s: Seat, c: THREE.Color) => void>(() => {});
+  const tmp = useMemo(() => ({ d: new THREE.Object3D(), c: new THREE.Color(), dir: new THREE.Vector3(), key: '' }), []);
 
-  useLayoutEffect(() => {
-    const d = new THREE.Object3D();
-    seats.forEach((s, i) => {
-      d.position.set(s.x, 0, s.z);
-      d.updateMatrix();
-      softRef.current?.setMatrixAt(i, d.matrix);
-      hardRef.current?.setMatrixAt(i, d.matrix);
-      trimRef.current?.setMatrixAt(i, d.matrix);
-    });
-    for (const m of [softRef.current, hardRef.current, trimRef.current]) {
-      if (!m) continue;
-      m.instanceMatrix.needsUpdate = true;
-      m.computeBoundingSphere();
-      m.computeBoundingBox();
+  const paintSeats = () => {
+    for (const { mesh, list } of levels) {
+      list.forEach((s, i) => {
+        colour.current(s, tmp.c);
+        mesh.soft.setColorAt(i, tmp.c);
+      });
+      if (mesh.soft.instanceColor) mesh.soft.instanceColor.needsUpdate = true;
     }
-  }, [seats]);
+  };
+
+  const place = () => {
+    for (const { mesh, list } of levels) {
+      for (const m of Object.values(mesh)) {
+        m.count = list.length;
+        list.forEach((s, i) => {
+          tmp.d.position.set(s.x, 0, s.z);
+          tmp.d.updateMatrix();
+          m.setMatrixAt(i, tmp.d.matrix);
+        });
+        m.instanceMatrix.needsUpdate = true;
+        m.boundingSphere = null; // worked out again the next time the pointer needs it
+        m.boundingBox = null;
+      }
+    }
+    paintSeats();
+  };
+
+  useFrame(({ camera }) => {
+    const cam = camera as THREE.PerspectiveCamera;
+    camera.getWorldDirection(tmp.dir);
+    const zoom = Math.tan((cam.fov * Math.PI) / 360);
+    let key = '';
+    for (const s of seats) {
+      const dx = s.x - camera.position.x;
+      const dy = 0.7 - camera.position.y;
+      const dz = s.z - camera.position.z;
+      const dist = Math.hypot(dx, dy, dz);
+      const ahead = dist < 1.6 || dx * tmp.dir.x + dy * tmp.dir.y + dz * tmp.dir.z > -0.3;
+      key += ahead && dist * zoom < NEAR ? '1' : '0';
+    }
+    if (key === tmp.key) return;
+    tmp.key = key;
+    levels[0].list = seats.filter((_, i) => key[i] === '1');
+    levels[1].list = seats.filter((_, i) => key[i] === '0');
+    place();
+  });
 
   useEffect(() => {
-    const m = softRef.current;
-    if (!m) return;
     const picked = new Set(passengers.map((p) => p.seatId).filter(Boolean) as string[]);
     const base = new THREE.Color(CLASS_INFO[cls].color);
-    const c = new THREE.Color();
-    seats.forEach((s, i) => {
-      if (picked.has(s.id)) c.copy(COL_PICKED);
-      else {
-        c.copy(base);
-        if (!occupied.has(s.id)) {
-          if (!matchesFilter(s, filter)) c.lerp(COL_DIM, 0.72);
-          if (hoverId === s.id) c.lerp(COL_PICKED, 0.5);
-        }
-      }
-      m.setColorAt(i, c);
-    });
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-  }, [passengers, occupied, hoverId, filter, seats, cls]);
+    colour.current = (s, c) => {
+      if (picked.has(s.id)) return void c.copy(COL_PICKED);
+      c.copy(base);
+      if (occupied.has(s.id)) return;
+      if (!matchesFilter(s, filter)) c.lerp(COL_DIM, 0.72);
+      if (hoverId === s.id) c.lerp(COL_PICKED, 0.5);
+    };
+    paintSeats();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [passengers, occupied, hoverId, filter, seats, cls, levels]);
 
   const seatAt = (e: ThreeEvent<PointerEvent | MouseEvent>): Seat | undefined =>
-    e.instanceId === undefined ? undefined : seats[e.instanceId];
+    e.instanceId === undefined ? undefined : levels[e.object.userData.near ? 0 : 1].list[e.instanceId];
 
   const handlers = {
     onPointerMove: (e: ThreeEvent<PointerEvent>) => {
@@ -527,239 +624,64 @@ function SeatLayer({ cls, mirrored, occupied, pickable, env }: { cls: CabinClass
   };
 
   if (seats.length === 0) return null;
-  return (
-    <>
-      <instancedMesh ref={softRef} args={[geo.soft, mat.soft, seats.length]} frustumCulled={false} castShadow receiveShadow {...handlers} />
-      <instancedMesh ref={hardRef} args={[geo.hard, mat.hard, seats.length]} frustumCulled={false} castShadow receiveShadow {...handlers} />
-      {geo.trim && <instancedMesh ref={trimRef} args={[geo.trim, mat.trim, seats.length]} frustumCulled={false} castShadow receiveShadow {...handlers} />}
-    </>
-  );
+  return <>{levels.flatMap(({ near, mesh }) => Object.entries(mesh).map(([k, m]) => <primitive key={`${k}${near}`} object={m} {...handlers} />))}</>;
 }
 
-const CLOTHES = ['#27324a', '#4a4f57', '#8a8377', '#5b6b5a', '#6b2f36', '#2f2f33', '#9aa3ad', '#b9a58c', '#37506b', '#7b6a8a'];
-const SKIN = ['#f0c9a8', '#d9a67c', '#b9825a', '#8b5a3c', '#6a4329', '#e6b594'];
-const HAIR = ['#1b1512', '#2e2119', '#4a3020', '#6b4a2a', '#8a8580', '#111111'];
-
-/** Faint resting face, multiplied over the skin tone: brows, closed eyes, the shadow of a nose, a mouth. */
-function faceTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, 512, 256);
-  const cx = 384; // the sphere's seam is at the back of the head; this is straight ahead
-  const cy = 122;
-  ctx.lineCap = 'round';
-  // soft shading under the brow, beside the nose and under the lip
-  const shade = (x: number, y: number, rx: number, ry: number, a: number) => {
-    const g = ctx.createRadialGradient(x, y, 0, x, y, 1);
-    g.addColorStop(0, `rgba(96,58,44,${a})`);
-    g.addColorStop(1, 'rgba(96,58,44,0)');
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(rx, ry);
-    ctx.translate(-x, -y);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, 1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  };
-  for (const s of [-1, 1]) {
-    shade(cx + s * 27, cy - 4, 18, 11, 0.34);
-    shade(cx + s * 44, cy + 26, 20, 26, 0.12);
-    ctx.strokeStyle = 'rgba(40,26,20,0.72)';
-    ctx.lineWidth = 4.2;
-    ctx.beginPath();
-    ctx.moveTo(cx + s * 14, cy - 15);
-    ctx.quadraticCurveTo(cx + s * 28, cy - 21, cx + s * 42, cy - 14);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(34,22,18,0.8)';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(cx + s * 16, cy - 1);
-    ctx.quadraticCurveTo(cx + s * 27, cy + 4, cx + s * 39, cy - 1);
-    ctx.stroke();
-  }
-  shade(cx, cy + 22, 12, 7, 0.3);
-  shade(cx, cy + 52, 22, 8, 0.2);
-  ctx.strokeStyle = 'rgba(120,52,48,0.62)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(cx - 15, cy + 41);
-  ctx.quadraticCurveTo(cx, cy + 45, cx + 15, cy + 41);
-  ctx.stroke();
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
-/** Same attributes on every part so they can be merged; `uvAt` pins a part to one spot of the map. */
-function joined(parts: THREE.BufferGeometry[], uvAt?: [number, number]): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const nor: number[] = [];
-  const uv: number[] = [];
-  parts.forEach((p, k) => {
-    const g = p.index ? p.toNonIndexed() : p;
-    pos.push(...(g.attributes.position.array as Float32Array));
-    nor.push(...(g.attributes.normal.array as Float32Array));
-    const n = g.attributes.position.count;
-    const src = g.attributes.uv ? (g.attributes.uv.array as Float32Array) : null;
-    for (let i = 0; i < n; i++) {
-      if (uvAt && k > 0) uv.push(uvAt[0], uvAt[1]);
-      else uv.push(src ? src[i * 2] : 0, src ? src[i * 2 + 1] : 0);
-    }
-  });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return g;
-}
-
-/** Passengers resting in the taken seats, in muted clothes with their eyes closed. */
-function Occupants({ occupied, hideId }: { occupied: Set<string>; hideId: string | null }) {
-  const body = useRef<THREE.InstancedMesh>(null);
-  const head = useRef<THREE.InstancedMesh>(null);
-  const hair = useRef<THREE.InstancedMesh>(null);
+/** Folded blanket and pillow on every seat that is already taken. */
+function TakenSeats({ occupied, env }: { occupied: Set<string>; env: THREE.Texture }) {
+  const blankets = useRef<THREE.InstancedMesh>(null);
+  const pillows = useRef<THREE.InstancedMesh>(null);
   const list = useMemo(() => SEATS.filter((s) => occupied.has(s.id)), [occupied]);
-  const face = useMemo(() => faceTexture(), []);
-  const geo = useMemo(() => {
-    // torso: shoulders, a narrower waist, rounded into the neck
-    const torso = pillow({
-      w: 0.4,
-      len: 0.62,
-      t: 0.2,
-      color: '#ffffff',
-      rEnd: 0.075,
-      nx: 4,
-      nv: 2,
-      width: (v) => 0.78 + 0.22 * smooth(0.1, 0.72, v) - 0.08 * smooth(0.93, 1, v),
-      thick: (v) => 1 - 0.18 * smooth(0.7, 1, v),
-      front: (u, v) => 0.02 * Math.exp(-(((v - 0.62) / 0.2) ** 2)),
-    });
-    torso.rotateX(0.16);
-    torso.translate(0, 0.5, 0.14);
-    const limb = (a: [number, number, number], b: [number, number, number], r: number) => {
-      const va = new THREE.Vector3(...a);
-      const vb = new THREE.Vector3(...b);
-      const g = new THREE.CapsuleGeometry(r, va.distanceTo(vb), 2, 6);
-      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize()));
-      g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-      return g;
-    };
-    const clothes: THREE.BufferGeometry[] = [torso];
-    const skin: THREE.BufferGeometry[] = [];
-    for (const s of [-1, 1]) {
-      clothes.push(
-        limb([s * 0.2, 0.98, 0.2], [s * 0.225, 0.72, 0.1], 0.046),
-        limb([s * 0.225, 0.72, 0.1], [s * 0.11, 0.6, -0.13], 0.04),
-        limb([s * 0.09, 0.555, 0.08], [s * 0.095, 0.545, -0.24], 0.07),
-        limb([s * 0.095, 0.52, -0.25], [s * 0.095, 0.16, -0.3], 0.052),
-      );
-      const hand = new THREE.SphereGeometry(0.04, 8, 6);
-      hand.scale(0.9, 0.6, 1.25);
-      hand.translate(s * 0.09, 0.605, -0.17);
-      const ear = new THREE.SphereGeometry(0.015, 6, 4);
-      ear.scale(0.32, 1, 0.72);
-      ear.translate(s * 0.083, 1.238, 0.225);
-      skin.push(hand, ear);
-    }
-    // head: a little longer than wide, narrowing to the chin
-    const skull = new THREE.SphereGeometry(0.094, 18, 12);
-    const sp = skull.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < sp.count; i++) {
-      const y = sp.getY(i) / 0.094;
-      const jaw = y < 0 ? 1 - 0.2 * Math.min(1, -y) ** 1.6 : 1;
-      const front = sp.getZ(i) < 0 ? 1 - 0.06 * Math.max(0, y) : 1;
-      sp.setXYZ(i, sp.getX(i) * 0.9 * jaw, sp.getY(i) * 1.16, sp.getZ(i) * (y < 0 ? 0.94 + 0.06 * jaw : 1) * front);
-    }
-    skull.computeVertexNormals();
-    skull.translate(0, 1.245, 0.21);
-    const nose = new THREE.SphereGeometry(0.014, 6, 5);
-    nose.scale(0.85, 1.5, 1.1);
-    nose.translate(0, 1.228, 0.118);
-    const neck = new THREE.CylinderGeometry(0.044, 0.056, 0.12, 8, 1, true);
-    neck.translate(0, 1.1, 0.2);
-    // hair: the same head shape a little larger, kept only above the hairline
-    const scalp = skull.clone().toNonIndexed();
-    scalp.translate(0, -1.245, -0.21);
-    scalp.scale(1.085, 1.06, 1.09);
-    const hp = scalp.attributes.position as THREE.BufferAttribute;
-    const hn = scalp.attributes.normal as THREE.BufferAttribute;
-    const keepPos: number[] = [];
-    const keepNor: number[] = [];
-    const dir = new THREE.Vector3();
-    for (let t = 0; t < hp.count; t += 3) {
-      let inside = 0;
-      for (let k = 0; k < 3; k++) {
-        dir.fromBufferAttribute(hp, t + k).normalize();
-        if (dir.y > 0.12 - 0.62 * dir.z) inside++;
-      }
-      if (inside < 3) continue;
-      for (let k = 0; k < 3; k++) {
-        keepPos.push(hp.getX(t + k), hp.getY(t + k) + 1.245, hp.getZ(t + k) + 0.21);
-        keepNor.push(hn.getX(t + k), hn.getY(t + k), hn.getZ(t + k));
-      }
-    }
-    const cap = new THREE.BufferGeometry();
-    cap.setAttribute('position', new THREE.Float32BufferAttribute(keepPos, 3));
-    cap.setAttribute('normal', new THREE.Float32BufferAttribute(keepNor, 3));
-    return {
-      body: joined(clothes),
-      // every part after the skull samples the plain back of the map, so only the face carries features
-      head: joined([skull, nose, neck, ...skin], [0.25, 0.5]),
-      hair: joined([cap]),
-    };
-  }, []);
+  const geo = useMemo(() => comfortKit(), []);
+  const mat = useMemo(
+    () => ({
+      blanket: surface(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 1, sheen: 1, sheenRoughness: 0.45, sheenColor: new THREE.Color('#b9b2aa'), envMap: env, envMapIntensity: 0.8 }), {
+        detail: 'cloth-d',
+        size: 0.2,
+        normal: 1.3,
+        tone: 0.6,
+        rough: 0,
+        smudge: 0,
+      }),
+      pillow: surface(new THREE.MeshPhysicalMaterial({ vertexColors: true, color: '#cbc6bc', roughness: 0.95, sheen: 0.5, sheenColor: new THREE.Color('#ffffff'), envMap: env, envMapIntensity: 0.75 }), {
+        detail: 'linen-d',
+        size: 0.13,
+        normal: 1,
+        tone: 0.3,
+        rough: 0,
+        smudge: 0,
+      }),
+    }),
+    [env],
+  );
   useLayoutEffect(() => {
     const d = new THREE.Object3D();
-    const c = new THREE.Color();
     list.forEach((s, i) => {
+      const r = (k: string) => rand01(k + s.id) - 0.5;
       const lux = s.cls === 'first' || s.cls === 'business';
-      const k = s.id === hideId ? 0.0001 : 0.95 + rand01(`h${s.id}`) * 0.07;
-      d.position.set(s.x + seatOffsetX(s), 0, s.z + (s.cls === 'first' ? 0.06 : lux ? 0.02 : 0));
-      d.scale.set(k, k, k);
-      d.rotation.y = (rand01(`r${s.id}`) - 0.5) * 0.2;
+      d.position.set(s.x + seatOffsetX(s) + r('x') * 0.03, lux ? 0.012 : 0, s.z + (lux ? -0.03 : 0) + r('z') * 0.03);
+      d.rotation.set(0, r('b') * 0.35, 0);
       d.updateMatrix();
-      const pick = (arr: string[], key: string) => arr[Math.floor(rand01(key + s.id) * arr.length) % arr.length];
-      for (const [m, col] of [
-        [body.current, pick(CLOTHES, 'c')],
-        [head.current, pick(SKIN, 's')],
-        [hair.current, pick(HAIR, 'a')],
-      ] as const) {
-        if (!m) continue;
-        m.setMatrixAt(i, d.matrix);
-        m.setColorAt(i, c.set(col));
-      }
+      blankets.current?.setMatrixAt(i, d.matrix);
+      d.position.z = s.z + (s.cls === 'first' ? 0.07 : lux ? 0.03 : 0);
+      d.rotation.set(0, r('p') * 0.12, r('q') * 0.1);
+      d.updateMatrix();
+      pillows.current?.setMatrixAt(i, d.matrix);
     });
-    for (const m of [body.current, head.current, hair.current]) {
-      if (!m) continue;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
-  }, [list, hideId]);
+    for (const m of [blankets.current, pillows.current]) if (m) m.instanceMatrix.needsUpdate = true;
+  }, [list]);
   return (
     <>
-      <instancedMesh ref={body} args={[geo.body, undefined, list.length]} frustumCulled={false} castShadow receiveShadow raycast={() => null}>
-        <meshStandardMaterial roughness={0.95} />
-      </instancedMesh>
-      <instancedMesh ref={head} args={[geo.head, undefined, list.length]} frustumCulled={false} castShadow raycast={() => null}>
-        <meshStandardMaterial roughness={0.62} map={face} />
-      </instancedMesh>
-      <instancedMesh ref={hair} args={[geo.hair, undefined, list.length]} frustumCulled={false} castShadow raycast={() => null}>
-        <meshStandardMaterial roughness={0.8} />
-      </instancedMesh>
+      <instancedMesh ref={blankets} args={[geo.blanket, mat.blanket, list.length]} frustumCulled={false} castShadow receiveShadow raycast={() => null} />
+      <instancedMesh ref={pillows} args={[geo.pillow, mat.pillow, list.length]} frustumCulled={false} castShadow receiveShadow raycast={() => null} />
     </>
   );
 }
 
-function Screens() {
+function Screens({ env }: { env: THREE.Texture }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const route = useView((s) => s.route);
-  const tex = useMemo(() => screenTexture(route[0], route[1]), [route]);
+  const image = useMemo(() => screenTexture(route[0], route[1]), [route]);
   useLayoutEffect(() => {
     const m = ref.current;
     if (!m) return;
@@ -792,7 +714,7 @@ function Screens() {
   return (
     <instancedMesh ref={ref} args={[undefined, undefined, SEATS.length]} frustumCulled={false} raycast={() => null}>
       <planeGeometry args={[1, 1]} />
-      <meshBasicMaterial map={tex} toneMapped={false} color="#d8d8d8" />
+      <meshPhysicalMaterial color="#020203" emissive="#ffffff" emissiveMap={image} emissiveIntensity={0.8} roughness={0.08} envMap={env} envMapIntensity={0.7} />
     </instancedMesh>
   );
 }
@@ -805,7 +727,8 @@ function Glows() {
     const d = new THREE.Object3D();
     lux.forEach((s, i) => {
       const p = LAMP_POS[s.cls as 'first' | 'business'];
-      d.position.set(s.x + (podMirrored(s) ? -p[0] : p[0]), p[1] - 0.012, s.z + p[2]);
+      d.position.set(s.x + (podMirrored(s) ? -p[0] : p[0]), p[1], s.z + p[2]);
+      d.scale.setScalar(s.cls === 'first' ? 1.21 : 1);
       d.updateMatrix();
       lamps.current?.setMatrixAt(i, d.matrix);
     });
@@ -813,8 +736,9 @@ function Glows() {
   }, [lux]);
   return (
     <instancedMesh ref={lamps} args={[undefined, undefined, lux.length]} frustumCulled={false} raycast={() => null}>
-      <sphereGeometry args={[0.034, 12, 10]} />
-      <meshBasicMaterial color={new THREE.Color('#ffc98a').multiplyScalar(3.2)} toneMapped={false} />
+      {/* a sleeve just outside the shade: linen lit from within, brightest low down where the bulb sits */}
+      <cylinderGeometry args={[0.0512, 0.0295, 0.07, 32, 1, true]} />
+      <meshBasicMaterial color={new THREE.Color('#ffd9a8').multiplyScalar(1.25)} toneMapped={false} />
     </instancedMesh>
   );
 }
@@ -882,9 +806,7 @@ export default function Cabin({ occupied, portrait }: { occupied: Set<string>; p
   const boarding = useView((s) => s.boarding);
   const seatViewId = useView((s) => s.seatViewId);
   const passengers = useBooking((s) => s.passengers);
-  const activePax = useBooking((s) => s.activePax);
   const overview = step === 'seats' && mode === 'overview' && !boarding;
-  const seated = step !== 'seats' ? passengers[activePax]?.seatId ?? null : mode === 'seat' ? seatViewId : null;
   const env = useCabinEnv();
 
   return (
@@ -899,8 +821,8 @@ export default function Cabin({ occupied, portrait }: { occupied: Set<string>; p
           )}
         </group>
       ))}
-      <Occupants occupied={occupied} hideId={seated} />
-      <Screens />
+      <TakenSeats occupied={occupied} env={env} />
+      <Screens env={env} />
       <Glows />
       {step === 'seats' &&
         !boarding &&

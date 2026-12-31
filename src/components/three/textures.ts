@@ -16,123 +16,6 @@ function finish(c: HTMLCanvasElement, repeat: [number, number], srgb: boolean): 
   return t;
 }
 
-// small seeded generator so textures are identical on every load
-function rng(seed: number) {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Height map of a plain weave, used as a bump map on fabric seats. */
-export function weaveBump(repeat: [number, number] = [26, 26]): THREE.CanvasTexture {
-  const [c, ctx] = canvas(64);
-  const r = rng(7);
-  ctx.fillStyle = '#808080';
-  ctx.fillRect(0, 0, 64, 64);
-  for (let y = 0; y < 8; y++) {
-    for (let x = 0; x < 8; x++) {
-      const over = (x + y) % 2 === 0;
-      const v = (over ? 170 : 96) + Math.floor(r() * 30);
-      ctx.fillStyle = `rgb(${v},${v},${v})`;
-      if (over) ctx.fillRect(x * 8 + 1, y * 8, 6, 8);
-      else ctx.fillRect(x * 8, y * 8 + 1, 8, 6);
-    }
-  }
-  return finish(c, repeat, false);
-}
-
-/** Height map with fine pebbled grain, used on leather. */
-export function leatherBump(repeat: [number, number] = [9, 9]): THREE.CanvasTexture {
-  const [c, ctx] = canvas(256);
-  const r = rng(21);
-  ctx.fillStyle = '#8a8a8a';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 5200; i++) {
-    const x = r() * 256;
-    const y = r() * 256;
-    const s = 1.2 + r() * 2.6;
-    const v = 60 + Math.floor(r() * 60);
-    ctx.strokeStyle = `rgba(${v},${v},${v},0.55)`;
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    ctx.arc(x, y, s, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  return finish(c, repeat, false);
-}
-
-/** Cabin carpet: colour map with a quiet woven chevron. */
-export function carpetMaps(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
-  const [c, ctx] = canvas(256);
-  const [b, bctx] = canvas(256);
-  const r = rng(3);
-  ctx.fillStyle = '#23262b';
-  ctx.fillRect(0, 0, 256, 256);
-  bctx.fillStyle = '#707070';
-  bctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 9000; i++) {
-    const x = r() * 256;
-    const y = r() * 256;
-    const v = 26 + Math.floor(r() * 26);
-    ctx.fillStyle = `rgba(${v + 6},${v + 8},${v + 12},0.6)`;
-    ctx.fillRect(x, y, 1.6, 1.6);
-    const h = 60 + Math.floor(r() * 150);
-    bctx.fillStyle = `rgb(${h},${h},${h})`;
-    bctx.fillRect(x, y, 2, 2);
-  }
-  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-  ctx.lineWidth = 3;
-  for (let y = -32; y < 300; y += 32) {
-    ctx.beginPath();
-    for (let x = 0; x <= 256; x += 32) ctx.lineTo(x, y + ((x / 32) % 2 === 0 ? 0 : 16));
-    ctx.stroke();
-  }
-  return { map: finish(c, [5, 44], true), bump: finish(b, [10, 88], false) };
-}
-
-/** Straight-grain walnut veneer. */
-export function woodMap(repeat: [number, number] = [1, 1]): THREE.CanvasTexture {
-  const [c, ctx] = canvas(512);
-  const r = rng(11);
-  const g = ctx.createLinearGradient(0, 0, 512, 0);
-  g.addColorStop(0, '#5a3d28');
-  g.addColorStop(0.5, '#6b4a31');
-  g.addColorStop(1, '#553824');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 420; i++) {
-    const x = r() * 512;
-    const w = 0.4 + r() * 2.2;
-    const dark = r() > 0.45;
-    ctx.strokeStyle = dark ? `rgba(40,24,14,${0.08 + r() * 0.22})` : `rgba(190,140,90,${0.05 + r() * 0.12})`;
-    ctx.lineWidth = w;
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    const drift = (r() - 0.5) * 26;
-    ctx.bezierCurveTo(x + drift, 170, x - drift, 340, x + drift * 0.5, 512);
-    ctx.stroke();
-  }
-  return finish(c, repeat, true);
-}
-
-/** Roughness streaks for brushed aluminium. */
-export function brushedRoughness(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(256);
-  const r = rng(5);
-  ctx.fillStyle = '#6a6a6a';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 900; i++) {
-    const v = 70 + Math.floor(r() * 110);
-    ctx.fillStyle = `rgba(${v},${v},${v},0.5)`;
-    ctx.fillRect(0, r() * 256, 256, 0.6 + r());
-  }
-  return finish(c, [1, 1], false);
-}
-
 export const BRAND_FONT = '"Archivo Variable", "Arial Narrow", Arial, sans-serif';
 
 /** Redraws a canvas texture once the brand font is available, so lettering never falls back. */
@@ -146,15 +29,15 @@ export function whenBrandFontReady(draw: () => void, tex: THREE.Texture) {
 
 /** Lettering on a transparent ground for cabin dividers. */
 export function signTexture(text: string): THREE.CanvasTexture {
-  const [c, ctx] = canvas(1024, 256);
+  const [c, ctx] = canvas(2048, 512);
   const draw = () => {
-    ctx.clearRect(0, 0, 1024, 256);
+    ctx.clearRect(0, 0, 2048, 512);
     ctx.fillStyle = '#f4efe6';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `600 78px ${BRAND_FONT}`;
-    if ('letterSpacing' in ctx) (ctx as unknown as { letterSpacing: string }).letterSpacing = '10px';
-    ctx.fillText(text, 512, 128, 980);
+    ctx.font = `600 156px ${BRAND_FONT}`;
+    if ('letterSpacing' in ctx) (ctx as unknown as { letterSpacing: string }).letterSpacing = '20px';
+    ctx.fillText(text, 1024, 256, 1960);
   };
   draw();
   const t = new THREE.CanvasTexture(c);
@@ -164,45 +47,79 @@ export function signTexture(text: string): THREE.CanvasTexture {
   return t;
 }
 
-/** What the seat-back screens show. */
+/** What the seat-back screens show: tonight's route over a sunset horizon. */
 export function screenTexture(from: string, to: string): THREE.CanvasTexture {
-  const [c, ctx] = canvas(512, 300);
+  const W = 1280;
+  const H = 750;
+  const [c, ctx] = canvas(W, H);
   const draw = () => {
-    const g = ctx.createLinearGradient(0, 0, 0, 300);
-    g.addColorStop(0, '#0b1a3c');
-    g.addColorStop(0.62, '#3b4f8f');
-    g.addColorStop(1, '#f08a4a');
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#0a1330');
+    g.addColorStop(0.42, '#2a3d7c');
+    g.addColorStop(0.66, '#b0708a');
+    g.addColorStop(0.78, '#f49a5c');
+    g.addColorStop(0.86, '#ffd39a');
+    g.addColorStop(1, '#8a5a78');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 512, 300);
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.textAlign = 'left';
-    ctx.font = `700 20px ${BRAND_FONT}`;
-    ctx.fillText('Aunliner', 26, 40);
-    ctx.font = `600 46px ${BRAND_FONT}`;
-    ctx.fillText('Welcome aboard', 26, 104);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([2, 9]);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(60, 236);
-    ctx.quadraticCurveTo(256, 120, 452, 236);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#ffffff';
-    for (const x of [60, 452]) {
+    ctx.fillRect(0, 0, W, H);
+    // sun on the horizon and layers of cloud below it
+    const sun = ctx.createRadialGradient(W * 0.72, H * 0.8, 0, W * 0.72, H * 0.8, 330);
+    sun.addColorStop(0, 'rgba(255,246,220,0.95)');
+    sun.addColorStop(0.12, 'rgba(255,220,160,0.6)');
+    sun.addColorStop(1, 'rgba(255,180,110,0)');
+    ctx.fillStyle = sun;
+    ctx.fillRect(0, 0, W, H);
+    for (let k = 0; k < 6; k++) {
+      const y = H * (0.8 + k * 0.036);
+      ctx.fillStyle = `rgba(${96 - k * 11},${66 - k * 8},${110 - k * 8},${0.34 + k * 0.09})`;
       ctx.beginPath();
-      ctx.arc(x, 236, 6, 0, Math.PI * 2);
+      ctx.moveTo(0, H);
+      ctx.lineTo(0, y);
+      for (let x = 0; x <= W; x += 16) ctx.lineTo(x, y + Math.sin(x * 0.007 + k * 2.1) * 10 + Math.sin(x * 0.023 + k * 5) * 6 + Math.sin(x * 0.061 + k) * 3);
+      ctx.lineTo(W, H);
       ctx.fill();
     }
-    ctx.font = `700 24px ${BRAND_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.fillText(from, 60, 276);
-    ctx.fillText(to, 452, 276);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.font = `700 40px ${BRAND_FONT}`;
+    ctx.fillText('Aunliner', 64, 92);
+    ctx.font = `600 104px ${BRAND_FONT}`;
+    ctx.fillText('Welcome aboard', 60, 232);
+    const [x0, x1, y0, y1] = [92, W - 92, 520, 300];
+    const at = (t: number): [number, number] => [x0 + (x1 - x0) * t, (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * y1 + t * t * y0];
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.beginPath();
+    for (let i = 0; i <= 60; i++) ctx.lineTo(...at(i / 60));
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.beginPath();
+    for (let i = 0; i <= 14; i++) ctx.lineTo(...at((i / 14) * 0.22));
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    for (const x of [x0, x1]) {
+      ctx.beginPath();
+      ctx.arc(x, y0, 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(...at(0.22), 17, 0, Math.PI * 2);
+    ctx.fillStyle = '#ff4f00';
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 50px ${BRAND_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(from, 64, 600);
+    ctx.textAlign = 'right';
+    ctx.fillText(to, W - 64, 600);
   };
   draw();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
   whenBrandFontReady(draw, t);
   return t;
 }
@@ -244,83 +161,61 @@ export function slatMap(): THREE.CanvasTexture {
   return finish(c, [1, 26], true);
 }
 
-/** Diamond quilting for the leather seats: a colour map with stitch lines and a matching height map. */
-export function quiltMaps(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
-  const S = 256;
-  const [c, ctx] = canvas(S);
-  const [b, bctx] = canvas(S);
-  const img = ctx.createImageData(S, S);
-  const himg = bctx.createImageData(S, S);
-  const r = rng(31);
-  const wrap = (v: number) => {
-    const m = (((v - 64) % 128) + 128) % 128;
-    return Math.min(m, 128 - m); // distance to the nearest stitch line, which sit at 64 mod 128
-  };
-  for (let y = 0; y < S; y++) {
-    for (let x = 0; x < S; x++) {
-      const d = Math.min(wrap(x + y), wrap(x - y)) / Math.SQRT2;
-      const puff = 1 - Math.exp(-d / 9);
-      const stitch = d < 1.6 ? 0.72 : 0.86 + 0.14 * Math.min(1, d / 14);
-      const grain = (r() - 0.5) * 10;
-      const i = (y * S + x) * 4;
-      const col = Math.round(255 * stitch + grain * 0.4);
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.max(0, Math.min(255, col));
-      img.data[i + 3] = 255;
-      const h = Math.round(40 + 190 * puff + grain);
-      himg.data[i] = himg.data[i + 1] = himg.data[i + 2] = Math.max(0, Math.min(255, h));
-      himg.data[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  bctx.putImageData(himg, 0, 0);
-  // texture coordinates on the seats are in metres: one tile is 15 cm, so each diamond is 7.5 cm across
-  const rep: [number, number] = [1 / 0.15, 1 / 0.15];
-  return { map: finish(c, rep, true), bump: finish(b, rep, false) };
-}
-
-/** Heathered yarn for the fabric seats, multiplied over the seat colour. */
-export function fabricMap(): THREE.CanvasTexture {
-  const S = 128;
-  const [c, ctx] = canvas(S);
-  const img = ctx.createImageData(S, S);
-  const r = rng(17);
-  for (let i = 0; i < S * S; i++) {
-    const row = Math.floor(i / S);
-    const v = 222 + (r() - 0.5) * 46 + ((row % 4) < 2 ? 6 : -6);
-    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = Math.max(0, Math.min(255, v));
-    img.data[i * 4 + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
-  return finish(c, [16, 16], true);
-}
-
 /**
- * A simple picture of the cabin as seen from a seat: glowing ceiling, pale walls with bright windows, dark floor.
- * Used as the reflection environment indoors, so glossy surfaces mirror the cabin and not the sky outside.
+ * A simple picture of the cabin as seen from a seat: glowing cove lines, pale bins and walls, rows of bright windows,
+ * dark seats and floor. Used as the reflection environment indoors, so glossy surfaces mirror the cabin and not the sky outside.
  */
 export function cabinPanorama(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(512, 256);
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, '#fff6e8');
-  g.addColorStop(0.2, '#f1e9dc');
-  g.addColorStop(0.34, '#a7a199');
-  g.addColorStop(0.5, '#8f8a83');
-  g.addColorStop(0.62, '#4c4945');
-  g.addColorStop(1, '#1d1c1b');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 512, 256);
-  // cove lights and the two rows of windows
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 44, 512, 5);
-  for (const cx of [128, 384]) {
-    for (let k = -4; k <= 4; k++) {
-      const w = 18 - Math.abs(k) * 2.5;
-      ctx.fillStyle = 'rgba(235,244,255,0.95)';
-      ctx.beginPath();
-      ctx.ellipse(cx + k * 26, 126, w / 2, 14, 0, 0, Math.PI * 2);
-      ctx.fill();
+  const W = 2048;
+  const H = 1024;
+  const [c, ctx] = canvas(W, H);
+  const rad = (v: number) => (v * Math.PI) / 180;
+  // draw by direction: every pixel column is a heading, 0 at the nose; the cabin is a long box around the viewer
+  const img = ctx.createImageData(W, H);
+  const put = (i: number, r: number, g: number, b: number) => {
+    img.data[i] = r;
+    img.data[i + 1] = g;
+    img.data[i + 2] = b;
+    img.data[i + 3] = 255;
+  };
+  for (let py = 0; py < H; py++) {
+    const el = rad(90 - (py / H) * 180);
+    const ce = Math.cos(el);
+    const dy = Math.sin(el);
+    for (let px = 0; px < W; px++) {
+      const az = (px / W) * Math.PI * 2;
+      const dx = Math.sin(az) * ce;
+      const dz = Math.cos(az) * ce;
+      const i = (py * W + px) * 4;
+      // distance to the wall, ceiling or floor from eye height
+      const tx = 2.9 / Math.max(1e-4, Math.abs(dx));
+      const ty = dy > 0 ? 1.3 / Math.max(1e-4, dy) : 1.2 / Math.max(1e-4, -dy);
+      const tz = 14 / Math.max(1e-4, Math.abs(dz));
+      const t = Math.min(tx, ty, tz);
+      const hx = Math.abs(dx * t);
+      const hy = 1.25 + dy * t;
+      const hz = dz * t + 100;
+      const far = Math.min(1, t / 16);
+      if (t === tz) put(i, 120, 108, 96);
+      else if (t === ty && dy > 0) {
+        const cove = Math.exp(-(((hx - 1.7) / 0.09) ** 2));
+        const wash = Math.exp(-(((hx - 1.6) / 0.5) ** 2));
+        const v = hx > 1.75 ? 176 : 188 + 40 * wash;
+        put(i, Math.min(255, v + 90 * cove), Math.min(255, v * 0.98 + 90 * cove), Math.min(255, v * 0.94 + 92 * cove));
+      } else if (t === ty) {
+        const seat = hx > 1.2 || hx < 0.7;
+        const v = (seat ? 44 : 30) + 26 * far;
+        put(i, v, v, v * 1.08);
+      } else {
+        const wz = (((hz % 0.547) + 0.547) % 0.547) - 0.2735;
+        const win = Math.max(Math.abs(wz) / 0.13, Math.abs(hy - 1.2) / 0.19);
+        const base = hy < 0.75 ? 74 : 168 + 34 * Math.max(0, hy - 1.2);
+        if (win < 1) put(i, 250, 253, 255);
+        else put(i, base, base * 0.98, base * 0.94);
+      }
     }
   }
+  ctx.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.mapping = THREE.EquirectangularReflectionMapping;

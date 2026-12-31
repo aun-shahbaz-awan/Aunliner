@@ -23,7 +23,7 @@ Requires Node.js 20 or newer. The dependencies changed in this version (post-pro
    - **Details**: traveller names, extras and confirmation, still seated in the cabin.
 4. `/confirmation` — boarding passes over the aircraft flying on.
 
-Add `?q=high` or `?q=low` to any URL to force the rendering quality. Without it the site starts on high (ambient occlusion, soft shadows, bloom) and drops to low by itself if the frame rate falls.
+Add `?q=high` or `?q=low` to any URL to force the rendering quality. Without it the site starts at the screen's own resolution (up to 2x) with shadows, contact shading and bloom. If the frame rate stays under 40, resolution steps down one notch at a time, and shadows and shading are only switched off at the lowest step.
 
 To inspect the aircraft model from any angle, add `?cam=x,y,z,tx,ty,tz` to the home or flights URL: camera position and look-at point in metres, in the aircraft's own frame (nose toward -z). For example `/flights?cam=17,3.5,-52,0,0.5,-30` is a close view of the nose.
 
@@ -35,13 +35,15 @@ The cabin has the same thing: add `?icam=x,y,z,tx,ty,tz` to a booking URL (`/boo
 | --- | --- |
 | `src/components/three/World.tsx` | The persistent canvas: camera director (all camera moves and the boarding fly-through), sun and shadows, post-processing, quality switch |
 | `src/components/three/Aircraft.tsx` | Exterior, lofted from measured sections: nose, tail cone and wing proportions follow the supplied reference model; flight-deck glazing, aerofoil wings with winglets, engines with fan blades, livery, lights |
-| `src/components/three/Cabin.tsx` | Interior assembly: side walls and window reveals, vaulted ceiling with cove lighting, bins, service units, seats, passengers, screens, cabin lighting and reflections |
+| `src/components/three/Cabin.tsx` | Interior assembly: side walls and window reveals, vaulted ceiling with cove lighting, bins, service units, seats (full detail near the camera, lighter far away), blankets and pillows on taken seats, screens, cabin lighting and reflections |
 | `src/components/three/cabinGeometry.ts` | Cabin shell models: fuselage lining, window reveals, bin doors and latches, ceiling bays, service units, curtains |
 | `src/components/three/seatGeometry.ts` | Seat models: Economy and Premium Economy row seats, Business Studio pod, First Suite |
 | `src/components/three/geoKit.ts` | Modelling helpers shared by the two files above, including the upholstered-pad generator used for every cushion |
 | `src/components/three/Meals.tsx` | The six dishes and the tray table |
 | `src/components/three/Sky.tsx` | Sky, sun, stars and cloud deck for the four times of day |
-| `src/components/three/textures.ts` | Generated materials: weave, quilted leather, carpet, walnut, signage, screens, light ramps, the cabin reflection map |
+| `src/components/three/surfaces.ts` | Loads the images in `public/textures` and lays them over materials at true physical scale |
+| `src/components/three/textures.ts` | Textures drawn at run time: signs, screens, light ramps, the cabin reflection map |
+| `public/textures`, `scripts/make-textures.py` | Surface images (cloth, leather, quilting, carpet, walnut, plastic, brushed metal, aircraft skin) and the script that bakes them. Sources are in `CREDITS.md` |
 | `src/components/FlightCarousel.tsx` | Flight selection |
 | `src/components/booking/Journey.tsx` | Cabin UI: seats, meals, details |
 | `src/components/booking/SeatMap.tsx` | Top seat map (also the keyboard and screen-reader route to every seat) |
@@ -50,7 +52,7 @@ The cabin has the same thing: add `?icam=x,y,z,tx,ty,tz` to a booking URL (`/boo
 | `src/lib/store.ts` | Booking state (kept for the browser session) and 3D view state |
 | `src/app/api/booking/route.ts` | Server-side seat validation and booking reference |
 
-Everything in 3D is generated in code: there are no model, texture or HDR files to host.
+All models are generated in code. The only image files are the surface textures in `public/textures` (about 2.5 MB in total).
 
 ## Not connected yet
 
